@@ -1,6 +1,8 @@
 import json
 import logging
+
 import yfinance as yf
+
 from app.agents.base import BaseAgent
 from app.schemas.portfolio import PortfolioReportRequest, PortfolioReportResult
 from app.services.llm import LLMClient
@@ -34,7 +36,7 @@ class PortfolioAdvisorAgent(BaseAgent[PortfolioReportRequest, PortfolioReportRes
                     title = item.get("title")
                     if title:
                         headlines.append(title)
-            except Exception as e:
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as e:
                 logger.warning(f"Failed to fetch yfinance news for {symbol}: {e}")
                 
             if not headlines:

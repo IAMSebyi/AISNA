@@ -7,7 +7,6 @@ from app.schemas.news_sentiment import NewsSentimentResult
 from app.schemas.news_summary import NewsSummaryResult
 from app.services.llm import LLMConfigurationError, LLMServiceError
 
-
 client = TestClient(app)
 
 

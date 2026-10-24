@@ -1,4 +1,5 @@
 from fastapi.testclient import TestClient
+
 from app.api.v1.endpoints import portfolio
 from app.main import app
 from app.schemas.portfolio import PortfolioReportResult

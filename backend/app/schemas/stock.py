@@ -1,20 +1,21 @@
-from pydantic import BaseModel
-from typing import Optional
 from datetime import datetime
+
+from pydantic import BaseModel
+
 
 class NewsArticle(BaseModel):
     source: str
-    time: Optional[str] = None
+    time: str | None = None
     title: str
-    sentiment: Optional[str] = None
-    sentiment_score: Optional[float] = None
-    relevance_score: Optional[float] = None
-    overall_sentiment: Optional[str] = None
-    category: Optional[str] = None
-    url: Optional[str] = None
-    published_at: Optional[str] = None
-    description: Optional[str] = None
-    content: Optional[str] = None
+    sentiment: str | None = None
+    sentiment_score: float | None = None
+    relevance_score: float | None = None
+    overall_sentiment: str | None = None
+    category: str | None = None
+    url: str | None = None
+    published_at: str | None = None
+    description: str | None = None
+    content: str | None = None
 
 class StockQuote(BaseModel):
     symbol: str

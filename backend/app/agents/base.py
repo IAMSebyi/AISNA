@@ -1,7 +1,6 @@
 from abc import ABC, abstractmethod
 from typing import Generic, TypeVar
 
-
 AgentInput = TypeVar("AgentInput")
 AgentOutput = TypeVar("AgentOutput")
 

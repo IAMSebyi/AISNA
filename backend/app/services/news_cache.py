@@ -39,8 +39,8 @@ def _load_disk_cache() -> None:
                 entry = json.load(f)
             if "data" in entry and "fetched_at" in entry:
                 _store[symbol] = entry
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError, KeyError, TypeError) as e:
+            logger.warning("Could not load disk cache for %s: %s", symbol, e)
 
 
 async def _get_lock(symbol: str) -> asyncio.Lock:
@@ -70,7 +70,7 @@ def set(symbol: str, feed: list[Any]) -> None:
         os.makedirs(cache_dir, exist_ok=True)
         with open(_cache_path(symbol), "w") as f:
             json.dump(entry, f)
-    except Exception as e:
+    except (OSError, TypeError) as e:
         logger.warning("Could not persist news cache for %s: %s", symbol, e)
 
 

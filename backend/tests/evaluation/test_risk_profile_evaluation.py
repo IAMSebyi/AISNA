@@ -7,7 +7,6 @@ from app.evaluation.metrics import evaluate_risk_profile_focus
 from app.evaluation.schemas import RiskProfileEvaluationCase
 from app.schemas.news_summary import NewsSummaryResult
 
-
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "risk_profile_evaluation_cases.json"
 
 

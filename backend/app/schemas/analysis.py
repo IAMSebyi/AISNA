@@ -1,5 +1,6 @@
+
 from pydantic import BaseModel
-from typing import List, Dict
+
 
 class SentimentScore(BaseModel):
     label: str  # e.g., "Bullish", "Bearish", "Neutral"
@@ -9,6 +10,6 @@ class SentimentScore(BaseModel):
 class AnalysisResult(BaseModel):
     symbol: str
     overall_sentiment: str
-    scores: Dict[str, float]
-    key_drivers: List[str]
+    scores: dict[str, float]
+    key_drivers: list[str]
     recommendation: str

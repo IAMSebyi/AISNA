@@ -5,7 +5,10 @@ from app.evaluation.schemas import (
     SentimentEvaluationCase,
     SummaryEvaluationCase,
 )
-from app.schemas.news_sentiment import NewsSentimentRecommendationResult, NewsSentimentResult
+from app.schemas.news_sentiment import (
+    NewsSentimentRecommendationResult,
+    NewsSentimentResult,
+)
 from app.schemas.news_summary import NewsSummaryResult
 from app.schemas.recommendation import RecommendationResult
 

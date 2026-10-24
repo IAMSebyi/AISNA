@@ -1,15 +1,14 @@
-from datetime import datetime
 import logging
 import random
 import re
-from typing import List
+from datetime import datetime
 
-from fastapi import APIRouter, HTTPException, Query
 import httpx
 import yfinance as yf
+from fastapi import APIRouter, HTTPException, Query
 
-from app.schemas.stock import StockQuote, NewsArticle, MarketSnapshot, StockHistory
 from app.core.config import settings
+from app.schemas.stock import MarketSnapshot, NewsArticle, StockHistory, StockQuote
 from app.services import news_cache
 
 logger = logging.getLogger(__name__)
@@ -30,7 +29,7 @@ KNOWN_COMPANY_TERMS = {
     "NVDA": ["nvidia", "gpu", "cuda", "blackwell"],
 }
 
-@router.get("/market/snapshot", response_model=List[MarketSnapshot])
+@router.get("/market/snapshot", response_model=list[MarketSnapshot])
 def get_market_snapshot(symbols: str = "AAPL,MSFT,NVDA,GOOGL,AMZN,META,TSLA"):
     symbol_list = [s.strip().upper() for s in symbols.split(",")]
     tickers = yf.Tickers(" ".join(symbol_list))
@@ -56,7 +55,7 @@ def get_market_snapshot(symbols: str = "AAPL,MSFT,NVDA,GOOGL,AMZN,META,TSLA"):
                     "high": round(info.day_high, 2) if info.day_high else 0.0,
                     "low": round(info.day_low, 2) if info.day_low else 0.0
                 })
-        except Exception as e:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as e:
             logger.error(f"Error fetching snapshot for {symbol}: {e}")
             continue
             
@@ -115,14 +114,14 @@ def get_stock_history(symbol: str, period: str = "1mo"):
         }
     except HTTPException:
         raise
-    except Exception as e:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as e:
         logger.error(f"Error fetching stock history for {symbol}: {e}")
         raise HTTPException(
             status_code=500,
-            detail=f"Could not fetch stock history: {str(e)}",
+            detail=f"Could not fetch stock history: {e!s}",
         )
 
-@router.get("/{symbol}/news", response_model=List[NewsArticle])
+@router.get("/{symbol}/news", response_model=list[NewsArticle])
 async def get_stock_news(symbol: str, limit: int = Query(default=5, ge=1, le=20)):
     symbol = _normalize_symbol(symbol)
 

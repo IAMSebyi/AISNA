@@ -1,11 +1,10 @@
+import httpx
 import pytest
 from fastapi.testclient import TestClient
-import httpx
 
 from app.api.v1.endpoints import stocks
-from app.services import news_cache
 from app.main import app
-
+from app.services import news_cache
 
 client = TestClient(app)
 

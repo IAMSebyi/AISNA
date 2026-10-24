@@ -1,7 +1,6 @@
 from app.schemas.news_sentiment import NewsSentimentResult
 from app.schemas.recommendation import RecommendationResult
 
-
 SENTIMENT_SCORES = {
     "positive": 1.0,
     "neutral": 0.0,

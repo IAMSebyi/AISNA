@@ -1,7 +1,12 @@
 from fastapi import APIRouter, HTTPException, status
+
 from app.agents.portfolio_advisor import PortfolioAdvisorAgent
 from app.schemas.portfolio import PortfolioReportRequest, PortfolioReportResult
-from app.services.llm import LLMConfigurationError, LLMServiceError, OpenAIResponsesClient
+from app.services.llm import (
+    LLMConfigurationError,
+    LLMServiceError,
+    OpenAIResponsesClient,
+)
 
 router = APIRouter()
 

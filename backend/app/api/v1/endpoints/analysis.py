@@ -5,7 +5,11 @@ from fastapi import APIRouter, HTTPException, status
 from app.agents.news_report import NewsReportAgent
 from app.schemas.analysis import AnalysisResult
 from app.schemas.news_report import NewsReportRequest, NewsReportResult
-from app.services.llm import LLMConfigurationError, LLMServiceError, OpenAIResponsesClient
+from app.services.llm import (
+    LLMConfigurationError,
+    LLMServiceError,
+    OpenAIResponsesClient,
+)
 from app.services.recommendations import generate_recommendation
 
 router = APIRouter()

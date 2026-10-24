@@ -1,9 +1,8 @@
-from typing import List, Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.recommendation import RecommendationResult
-
 
 SentimentLabel = Literal["positive", "negative", "neutral"]
 
@@ -13,13 +12,13 @@ class NewsArticleForSentiment(BaseModel):
     source: str = ""
     url: str = ""
     published_at: str = ""
-    description: Optional[str] = None
-    content: Optional[str] = None
+    description: str | None = None
+    content: str | None = None
 
 
 class NewsSentimentRequest(BaseModel):
     symbol: str = Field(..., min_length=1, max_length=12)
-    articles: List[NewsArticleForSentiment] = Field(..., min_length=1)
+    articles: list[NewsArticleForSentiment] = Field(..., min_length=1)
 
 
 class ArticleSentiment(BaseModel):
@@ -42,8 +41,8 @@ class NewsSentimentResult(BaseModel):
     positive_count: int = Field(..., ge=0)
     negative_count: int = Field(..., ge=0)
     neutral_count: int = Field(..., ge=0)
-    key_drivers: List[str]
-    article_sentiments: List[ArticleSentiment]
+    key_drivers: list[str]
+    article_sentiments: list[ArticleSentiment]
 
 
 class NewsSentimentRecommendationResult(NewsSentimentResult):

@@ -1,7 +1,11 @@
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.news_sentiment import NewsSentimentResult
-from app.schemas.news_summary import NewsArticleForSummary, NewsSummaryResult, validate_symbol
+from app.schemas.news_summary import (
+    NewsArticleForSummary,
+    NewsSummaryResult,
+    validate_symbol,
+)
 from app.schemas.recommendation import RecommendationResult
 
 

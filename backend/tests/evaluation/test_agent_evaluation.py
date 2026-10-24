@@ -13,10 +13,12 @@ from app.evaluation.schemas import (
     SentimentEvaluationCase,
     SummaryEvaluationCase,
 )
-from app.schemas.news_sentiment import NewsSentimentRecommendationResult, NewsSentimentResult
+from app.schemas.news_sentiment import (
+    NewsSentimentRecommendationResult,
+    NewsSentimentResult,
+)
 from app.schemas.news_summary import NewsSummaryResult
 from app.services.recommendations import generate_recommendation
-
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "agent_evaluation_cases.json"
 

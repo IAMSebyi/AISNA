@@ -6,7 +6,6 @@ from app.schemas.news_report import NewsReportAgentResult, NewsReportRequest
 from app.schemas.news_summary import NewsArticleForSummary
 from app.services.llm import LLMClient, LLMServiceError
 
-
 MIN_PROVIDER_RELEVANCE_SCORE = 0.05
 KNOWN_COMPANY_TERMS = {
     "AAPL": ["apple", "iphone", "ipad", "mac", "vision pro", "app store"],

@@ -1,10 +1,8 @@
 import re
 from datetime import date, datetime
-from typing import List, Optional
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-
 
 SYMBOL_PATTERN = re.compile(r"^[A-Z0-9.-]{1,12}$")
 ALPHA_PATTERN = re.compile(r"[A-Za-z]")
@@ -52,7 +50,7 @@ def validate_optional_published_at(value: str) -> str:
 
     try:
         if "T" in normalized_value:
-            datetime.fromisoformat(normalized_value.replace("Z", "+00:00"))
+            datetime.fromisoformat(normalized_value)
         else:
             date.fromisoformat(normalized_value)
     except ValueError as exc:
@@ -61,7 +59,7 @@ def validate_optional_published_at(value: str) -> str:
     return normalized_value
 
 
-def reject_prompt_injection(value: Optional[str], field_name: str) -> Optional[str]:
+def reject_prompt_injection(value: str | None, field_name: str) -> str | None:
     if value is None:
         return None
 
@@ -81,12 +79,12 @@ class NewsArticleForSummary(BaseModel):
     source: str = Field(default="", max_length=120)
     url: str = Field(default="", max_length=2048)
     published_at: str = Field(default="", max_length=40)
-    description: Optional[str] = Field(default=None, max_length=1200)
-    content: Optional[str] = Field(default=None, max_length=8000)
-    sentiment: Optional[str] = Field(default=None, max_length=40)
-    category: Optional[str] = Field(default=None, max_length=120)
-    relevance_score: Optional[float] = Field(default=None, ge=0.0, le=1.0)
-    sentiment_score: Optional[float] = Field(default=None, ge=-1.0, le=1.0)
+    description: str | None = Field(default=None, max_length=1200)
+    content: str | None = Field(default=None, max_length=8000)
+    sentiment: str | None = Field(default=None, max_length=40)
+    category: str | None = Field(default=None, max_length=120)
+    relevance_score: float | None = Field(default=None, ge=0.0, le=1.0)
+    sentiment_score: float | None = Field(default=None, ge=-1.0, le=1.0)
 
     @field_validator("title")
     @classmethod
@@ -98,7 +96,7 @@ class NewsArticleForSummary(BaseModel):
 
     @field_validator("source", "category")
     @classmethod
-    def strip_optional_short_text(cls, value: Optional[str]) -> Optional[str]:
+    def strip_optional_short_text(cls, value: str | None) -> str | None:
         return value.strip() if isinstance(value, str) else value
 
     @field_validator("url")
@@ -113,7 +111,7 @@ class NewsArticleForSummary(BaseModel):
 
     @field_validator("description", "content", "sentiment")
     @classmethod
-    def validate_article_text(cls, value: Optional[str], info) -> Optional[str]:
+    def validate_article_text(cls, value: str | None, info) -> str | None:
         return reject_prompt_injection(value, info.field_name)
 
     @model_validator(mode="after")
@@ -129,7 +127,7 @@ class NewsArticleForSummary(BaseModel):
 
 class NewsSummaryRequest(BaseModel):
     symbol: str = Field(..., min_length=1, max_length=12)
-    articles: List[NewsArticleForSummary] = Field(..., min_length=1)
+    articles: list[NewsArticleForSummary] = Field(..., min_length=1)
     max_key_points: int = Field(default=5, ge=1, le=10)
 
     @field_validator("symbol")
@@ -152,7 +150,7 @@ class NewsSummaryResult(BaseModel):
     symbol: str
     short_summary: str
     detailed_summary: str
-    key_points: List[str]
-    risks: List[str]
+    key_points: list[str]
+    risks: list[str]
     source_count: int
-    citations: List[SummaryCitation]
+    citations: list[SummaryCitation]

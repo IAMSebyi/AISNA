@@ -1,5 +1,5 @@
 import json
-from typing import Any, Dict, Protocol
+from typing import Any, Protocol
 
 from app.core.config import settings
 
@@ -18,9 +18,9 @@ class LLMClient(Protocol):
         *,
         instructions: str,
         prompt: str,
-        schema: Dict[str, Any],
+        schema: dict[str, Any],
         schema_name: str,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         ...
 
 
@@ -47,9 +47,9 @@ class OpenAIResponsesClient:
         *,
         instructions: str,
         prompt: str,
-        schema: Dict[str, Any],
+        schema: dict[str, Any],
         schema_name: str,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         try:
             strict_schema = self._make_schema_strict(schema)
             response = await self.client.responses.create(

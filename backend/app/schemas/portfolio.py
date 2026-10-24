@@ -1,5 +1,6 @@
 from pydantic import BaseModel, ConfigDict, Field
 
+
 class PortfolioAsset(BaseModel):
     symbol: str = Field(..., min_length=1, max_length=12)
     shares: float = Field(..., gt=0)
