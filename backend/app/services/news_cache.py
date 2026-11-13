@@ -153,6 +153,14 @@ def prune(
     )
 
 
+def mark_fetched(symbol: str, *, fetched_at: float | None = None) -> None:
+    """Update the in-memory cache freshness timestamp for a symbol."""
+    normalized_symbol = symbol.strip().upper()
+    _store[normalized_symbol] = {
+        "fetched_at": float(fetched_at) if fetched_at is not None else time.time()
+    }
+
+
 def set(symbol: str, feed: list[Any]) -> None:
     """Persist articles incrementally into SQLite and update sync metadata."""
     normalized_symbol = symbol.strip().upper()
@@ -166,7 +174,7 @@ def set(symbol: str, feed: list[Any]) -> None:
         next_fetch_at=now + settings.NEWS_CACHE_TTL_SECONDS,
         last_status="ok",
     )
-    _store[normalized_symbol] = {"fetched_at": now}
+    mark_fetched(normalized_symbol, fetched_at=now)
 
 
 async def lock(symbol: str) -> asyncio.Lock:

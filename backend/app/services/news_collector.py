@@ -130,44 +130,22 @@ class NewsCollectorService:
         """Mark a symbol as watched in news_sync_state."""
         self.seed_watchlist([symbol], priority=priority)
 
-    async def sync_symbol(
+    async def ingest_fetched_articles(
         self,
         symbol: str,
+        articles: Sequence[dict[str, Any]],
         *,
+        provider_name: str | None = None,
+        saw_rate_limit: bool = False,
         now: float | None = None,
+        mark_cache_fresh: bool = False,
     ) -> SymbolSyncOutcome:
-        """Fetch, deduplicate, classify only new articles, and persist for one symbol."""
+        """Deduplicate, classify only new articles, persist, and register symbol as watched."""
         normalized_symbol = symbol.strip().upper()
         current_time = now if now is not None else time.time()
-        providers = self.providers_factory()
-
-        fetch_result = await fetch_news_with_fallback(normalized_symbol, providers)
-        if not fetch_result.articles:
-            if fetch_result.saw_rate_limit:
-                status = "rate_limited"
-                next_fetch = current_time + self._backoff()
-            elif fetch_result.saw_error:
-                status = "error"
-                next_fetch = current_time + self._backoff()
-            else:
-                status = "ok"
-                next_fetch = current_time + self._interval()
-
-            self.repository.update_sync_state(
-                normalized_symbol,
-                is_watched=True,
-                last_fetched_at=current_time,
-                next_fetch_at=next_fetch,
-                last_status=status,
-            )
-            return SymbolSyncOutcome(
-                symbol=normalized_symbol,
-                status=status,
-                provider=fetch_result.provider_name,
-            )
 
         articles_with_hashes: list[tuple[str, dict[str, Any]]] = []
-        for article in fetch_result.articles:
+        for article in articles:
             if not isinstance(article, dict):
                 continue
             article_hash = str(article.get("article_hash") or compute_article_hash(article))
@@ -231,11 +209,14 @@ class NewsCollectorService:
                 to_persist,
                 fetched_at=current_time,
             )
-            news_cache.clear(normalized_symbol)
+            if mark_cache_fresh:
+                news_cache.mark_fetched(normalized_symbol, fetched_at=current_time)
+            else:
+                news_cache.clear(normalized_symbol)
 
-        status = "rate_limited" if fetch_result.saw_rate_limit else "ok"
+        status = "rate_limited" if saw_rate_limit else "ok"
         next_fetch = current_time + (
-            self._backoff() if fetch_result.saw_rate_limit else self._interval()
+            self._backoff() if saw_rate_limit else self._interval()
         )
         self.repository.update_sync_state(
             normalized_symbol,
@@ -248,11 +229,55 @@ class NewsCollectorService:
         return SymbolSyncOutcome(
             symbol=normalized_symbol,
             status=status,
-            provider=fetch_result.provider_name,
+            provider=provider_name,
             fetched_count=len(articles_with_hashes),
             new_articles_inserted=inserted_count,
             articles_classified=classified_count,
             skipped_irrelevant=skipped_irrelevant,
+        )
+
+    async def sync_symbol(
+        self,
+        symbol: str,
+        *,
+        now: float | None = None,
+    ) -> SymbolSyncOutcome:
+        """Fetch, deduplicate, classify only new articles, and persist for one symbol."""
+        normalized_symbol = symbol.strip().upper()
+        current_time = now if now is not None else time.time()
+        providers = self.providers_factory()
+
+        fetch_result = await fetch_news_with_fallback(normalized_symbol, providers)
+        if not fetch_result.articles:
+            if fetch_result.saw_rate_limit:
+                status = "rate_limited"
+                next_fetch = current_time + self._backoff()
+            elif fetch_result.saw_error:
+                status = "error"
+                next_fetch = current_time + self._backoff()
+            else:
+                status = "ok"
+                next_fetch = current_time + self._interval()
+
+            self.repository.update_sync_state(
+                normalized_symbol,
+                is_watched=True,
+                last_fetched_at=current_time,
+                next_fetch_at=next_fetch,
+                last_status=status,
+            )
+            return SymbolSyncOutcome(
+                symbol=normalized_symbol,
+                status=status,
+                provider=fetch_result.provider_name,
+            )
+
+        return await self.ingest_fetched_articles(
+            normalized_symbol,
+            fetch_result.articles,
+            provider_name=fetch_result.provider_name,
+            saw_rate_limit=fetch_result.saw_rate_limit,
+            now=current_time,
         )
 
     async def run_cycle(

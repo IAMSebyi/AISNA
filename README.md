@@ -9,20 +9,23 @@ AISNA (AI Stock News Analyzer) is an application that allows users to enter a st
 - sentiment analysis of the news
 - a simple Buy / Hold / Sell recommendation tailored to the user's risk profile
 
-The main AI workflow uses two agents:
+The main AI workflow uses three specialized agents:
 
-- **News Report Agent** — summarizes supplied news articles and analyzes sentiment in one OpenAI call, with prompt instructions adjusted dynamically based on the user's risk profile
+- **News Report Agent** — summarizes supplied news articles and analyzes sentiment in one OpenAI call, prioritizing higher-weight structural news and adjusting prompt instructions dynamically to the user's risk profile
+- **News Importance Agent** — two-stage batch classifier (zero-cost intraday noise heuristics + single batch LLM call with tactical fallback) that assigns `structural` / `tactical` / `ephemeral` tiers and half-life decay weights to newly ingested articles
 - **Portfolio Advisor Agent** — analyzes a multi-stock portfolio, assesses diversification and collective news sentiment, and returns strategic advisory notes
 
-This project is developed as part of the Software Development Methods laboratory course at the Faculty of Mathematics and Computer Science, University of Bucharest.
+This project is developed as part of the Software Development Methods / Software Engineering laboratory course at the Faculty of Mathematics and Computer Science, University of Bucharest.
 
 ## Current Backend Features
 
-- OpenAI-backed News Report Agent for summary and sentiment analysis
+- OpenAI-backed `NewsReportAgent`, `NewsImportanceAgent`, and `PortfolioAdvisorAgent`
+- News provider abstraction (`news_providers.py`) with automatic fallback from Alpha Vantage to Yahoo Finance (`yfinance`) on rate limits or network errors
+- Shared SQLite persistence (`database.py`) for incremental hash-deduplicated news caching, `portfolio_transactions`, and `analysis_archive`
+- Exponential half-life time-decay scoring, active importance weighting in recommendations, background sync worker (`NewsCollectorService`), manual sync endpoint (`POST /api/v1/stocks/sync`), and stale cache pruning (`news_decay.py`)
 - Risk profile support (Conservative / Balanced / Aggressive) — adjusts LLM prompt focus per user preference
-- Deterministic Buy / Hold / Sell recommendation logic based on sentiment results
-- Portfolio Advisor Agent for collective sentiment risk assessment and diversification scoring
-- Evaluation workflow for summary quality, sentiment labels, recommendation logic, and risk profile focus
+- Deterministic Buy / Hold / Sell recommendation logic weighted by article `effective_weight`
+- Evaluation workflow covering synthetic cases, risk profiles, importance/decay lifecycle, and a 45-article annotated real-news benchmark (C3 ≥ 80% accuracy, R2 citation integrity, C1 < 5s latency)
 - FastAPI endpoints exposed under `/api/v1`
 
 ## System Architecture & UML Diagrams
@@ -30,50 +33,73 @@ This project is developed as part of the Software Development Methods laboratory
 This section describes the high-level architecture, module design, and workflow sequence of AISNA.
 
 ### 1. Component & Architecture Diagram
-The diagram below illustrates the communication flow between the React Frontend (Pages, Components, and Local Storage Services), the FastAPI Backend (Endpoints, Cache, recommendations service, and AI Agents), and the External APIs (Yahoo Finance, Alpha Vantage, and OpenAI):
+The diagram below illustrates the communication flow between the React Frontend (Pages, Components, and Storage Services synced with backend APIs), the FastAPI Backend (Endpoints, SQLite Repositories, News Collector/Decay Services, and AI Agents), and External APIs (Yahoo Finance, Alpha Vantage, and OpenAI):
 
 ```mermaid
 graph TD
-    subgraph Frontend [React Frontend]
+    subgraph Frontend ["React Frontend"]
         App[App.jsx] --> TopNavBar[TopNavBar.jsx]
         App --> Router[React Router]
         Router --> TerminalPage[Terminal.jsx]
         Router --> AnalysisPage[Analysis.jsx]
         Router --> PortfolioPage[Portfolio.jsx]
         Router --> SettingsPage[Settings.jsx]
-        
+
         AnalysisPage --> StockChart[StockChart.jsx]
-        
+
         TerminalPage --> stocksApi[stocksApi.js]
+        AnalysisPage --> stocksApi
         AnalysisPage --> analysisApi[analysisApi.js]
         PortfolioPage --> analysisApi
-        
+
         TerminalPage --> favoritesStorage[favoritesStorage.js]
         TerminalPage --> searchHistoryStorage[searchHistoryStorage.js]
         AnalysisPage --> analysisArchiveStorage[analysisArchiveStorage.js]
         PortfolioPage --> portfolioStorage[portfolioStorage.js]
         SettingsPage --> profileStorage[profileStorage.js]
+        analysisArchiveStorage --> analysis_archive_ep[analysis_archive.py]
+        portfolioStorage --> portfolio_crud_ep[portfolio_crud.py]
     end
 
-    subgraph Backend [FastAPI Backend]
+    subgraph Backend ["FastAPI Backend"]
         main[main.py] --> api_router[api.py Router]
+        main --> db[(SQLite aisna.db)]
+        main --> news_collector[NewsCollectorService]
+
         api_router --> stocks_endpoints[stocks.py]
+        api_router --> news_sync_ep[news_sync.py]
         api_router --> analysis_endpoints[analysis.py]
+        api_router --> analysis_archive_ep
         api_router --> portfolio_endpoints[portfolio.py]
-        
+        api_router --> portfolio_crud_ep
+
         stocks_endpoints --> news_cache[news_cache.py]
-        
+        stocks_endpoints --> news_collector
+        news_sync_ep --> news_collector
+        news_cache --> news_repo[news_repository.py]
+        news_cache --> news_decay[news_decay.py]
+        news_collector --> news_repo
+        news_collector --> news_decay
+        news_collector --> news_importance_agent[NewsImportanceAgent]
+        news_collector --> news_providers[news_providers.py]
+
         analysis_endpoints --> news_report_agent[NewsReportAgent]
         analysis_endpoints --> recommendations_service[recommendations.py]
-        
         portfolio_endpoints --> portfolio_agent[PortfolioAdvisorAgent]
+
+        news_repo --> db
+        analysis_archive_ep --> persistence_repo[persistence_repository.py]
+        portfolio_crud_ep --> persistence_repo
+        persistence_repo --> db
     end
 
-    subgraph External_APIs [External APIs & Services]
-        news_cache --> alpha_vantage[Alpha Vantage API]
-        portfolio_agent --> yfinance[Yahoo Finance yfinance]
+    subgraph External_APIs ["External APIs & Services"]
+        news_providers --> alpha_vantage[Alpha Vantage API]
+        news_providers --> yfinance["Yahoo Finance (yfinance)"]
+        portfolio_agent --> yfinance
         stocks_endpoints --> yfinance
         news_report_agent --> openai_client[OpenAIResponsesClient]
+        news_importance_agent --> openai_client
         portfolio_agent --> openai_client
         openai_client --> openai_api[OpenAI API]
     end
@@ -81,9 +107,9 @@ graph TD
     classDef frontend fill:#3b82f6,stroke:#1d4ed8,color:#fff;
     classDef backend fill:#10b981,stroke:#047857,color:#fff;
     classDef external fill:#f59e0b,stroke:#d97706,color:#fff;
-    
+
     class App,TopNavBar,Router,TerminalPage,AnalysisPage,PortfolioPage,SettingsPage,StockChart,stocksApi,analysisApi,favoritesStorage,searchHistoryStorage,analysisArchiveStorage,portfolioStorage,profileStorage frontend;
-    class main,api_router,stocks_endpoints,analysis_endpoints,portfolio_endpoints,news_cache,news_report_agent,recommendations_service,portfolio_agent,openai_client backend;
+    class main,api_router,stocks_endpoints,news_sync_ep,analysis_endpoints,analysis_archive_ep,portfolio_endpoints,portfolio_crud_ep,news_cache,news_collector,news_repo,news_decay,persistence_repo,news_providers,news_report_agent,news_importance_agent,recommendations_service,portfolio_agent,openai_client,db backend;
     class alpha_vantage,yfinance,openai_api external;
 ```
 
@@ -166,41 +192,44 @@ classDiagram
 ```
 
 ### 3. AI Analysis Sequence Workflow
-This sequence diagram shows the step-by-step lifecycle of an AI stock report request (including cache checks, yfinance/Alpha Vantage queries, risk profile instructions injection, and final OpenAI structured completions):
+This sequence diagram shows the step-by-step lifecycle of an AI stock report request (including SQLite cache/time-decay checks, Alpha Vantage + `yfinance` fallback, batch `NewsImportanceAgent` classification for new articles, weighted `NewsReportAgent` execution, and persistence):
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor User as User / Investor
-    participant FE as React Frontend (Analysis/Terminal)
-    participant BE as FastAPI Endpoints (analysis.py / stocks.py)
-    participant Cache as news_cache.py
-    participant AV as Alpha Vantage API
+    participant FE as "React Frontend (Analysis/Terminal)"
+    participant BE as "FastAPI Endpoints (stocks.py / analysis.py)"
+    participant Cache as "news_cache / news_decay (SQLite)"
+    participant Collector as "NewsCollectorService + NewsImportanceAgent"
+    participant Providers as "Alpha Vantage -> yfinance Fallback"
     participant Agent as NewsReportAgent
     participant LLM as OpenAIResponsesClient
-    participant OpenAI as OpenAI API GPT-4o-mini
+    participant OpenAI as OpenAI API
     participant Recs as recommendations.py
 
     User->>FE: Select Symbol (e.g., TSLA) & Risk Profile
-    FE->>BE: GET /api/v1/stocks/{symbol}/news
+    FE->>BE: GET /api/v1/stocks/{symbol}/news?include_importance=true
     activate BE
-    BE->>Cache: Check cached news
+    BE->>Cache: Check active SQLite articles & effective_weight
     alt Cache hit & not stale
-        Cache-->>BE: Return cached articles
+        Cache-->>BE: Return active articles sorted by effective_weight
     else Cache miss / stale
-        BE->>AV: Fetch live news (tickers={symbol})
-        AV-->>BE: Return feed data
-        BE->>Cache: Save feed in cache
+        BE->>Providers: Fetch live news (Alpha Vantage -> yfinance)
+        Providers-->>BE: Return normalized articles
+        BE->>Collector: Deduplicate & classify only new articles
+        Collector->>Cache: Persist articles, importance tier & watch symbol
+        Cache-->>BE: Return scored active articles
     end
-    BE-->>FE: Return processed articles list
+    BE-->>FE: Return articles with effective_weight & importance_tier
     deactivate BE
 
-    FE->>FE: Display news articles to User
-    FE->>BE: POST /api/v1/analysis/news-report (articles + risk_profile)
+    FE->>FE: Display news cards & badges to User
+    FE->>BE: POST /api/v1/analysis/news-report (articles + effective_weight + risk_profile)
     activate BE
     BE->>Agent: run(NewsReportRequest)
     activate Agent
-    Agent->>Agent: Filter relevant articles & inject risk profile instructions
+    Agent->>Agent: Filter relevant articles & prioritize high-weight news
     Agent->>LLM: generate_json(instructions, prompt, schema)
     activate LLM
     LLM->>OpenAI: Request JSON completion (strict format)
@@ -209,15 +238,16 @@ sequenceDiagram
     deactivate LLM
     Agent-->>BE: NewsReportAgentResult (Summary + Sentiment)
     deactivate Agent
-    
-    BE->>Recs: generate_recommendation(sentiment)
+
+    BE->>Recs: generate_recommendation(sentiment, article_weights)
     activate Recs
-    Recs-->>BE: Recommendation (Buy/Hold/Sell & Reason)
+    Recs-->>BE: Weighted Recommendation (Buy/Hold/Sell & Reason)
     deactivate Recs
 
     BE-->>FE: NewsReportResult (Summary, Sentiment, Recommendation)
     deactivate BE
-    FE->>User: Render AI stock report & charts
+    FE->>BE: POST /api/v1/analysis/archive (persist report)
+    FE->>User: Render AI stock report & StockChart markers
 ```
 
 ## Backend Setup
@@ -247,9 +277,13 @@ Create `backend/.env` from `backend/.env.example` and set:
 ```env
 OPENAI_API_KEY=your_api_key_here
 ALPHA_VANTAGE_API_KEY=your_alpha_vantage_key_here
-OPENAI_MODEL=gpt-4o-mini
+OPENAI_MODEL=gpt-5.4-mini
 OPENAI_REASONING_EFFORT=low
 OPENAI_TIMEOUT_SECONDS=30
+DATABASE_PATH=.cache/aisna.db
+NEWS_SYNC_ENABLED=true
+NEWS_SYNC_INTERVAL_SECONDS=3600
+NEWS_SYNC_BATCH_SIZE=5
 ```
 
 Run the backend:
@@ -257,6 +291,13 @@ Run the backend:
 ```bash
 cd backend
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8010
+```
+
+Run a one-off CLI news sync cycle (useful for scheduled/cron jobs):
+
+```bash
+cd backend
+python -m app.jobs.sync_news --symbols AAPL MSFT NVDA --limit 5
 ```
 
 API docs:
@@ -275,55 +316,77 @@ npm run dev
 
 Frontend runs at `http://localhost:5173`.
 
-## AI Agent Endpoints
+## Core Backend Endpoints
 
-### News Report
+### Stock Data, Sync & News Cache
 
-```text
-POST /api/v1/analysis/news-report
-```
+- `GET /api/v1/stocks/market/snapshot` — live market prices via `yfinance`
+- `GET /api/v1/stocks/{symbol}` — live quote summary via `yfinance`
+- `GET /api/v1/stocks/{symbol}/history` — OHLCV price history (`1mo`, `3mo`, `6mo`, `1y`)
+- `GET /api/v1/stocks/{symbol}/news?include_importance=true` — active cached news sorted by time-decayed `effective_weight`, with Alpha Vantage → `yfinance` fallback and on-demand importance classification
+- `POST /api/v1/stocks/sync` — manual/scheduled trigger for incremental collection, batch importance classification, and stale cache pruning
 
-Generates a structured summary and sentiment analysis from one OpenAI call, then applies local deterministic logic for the Buy / Hold / Sell recommendation. Accepts an optional `risk_profile` field (`Conservative`, `Balanced`, or `Aggressive`) to adjust the LLM prompt focus.
+### AI Agent Endpoints
 
-### Portfolio Report
+- `POST /api/v1/analysis/news-report` — generates a structured summary and sentiment analysis from one OpenAI call, then applies importance-weighted deterministic logic for the Buy / Hold / Sell recommendation (supports `Conservative`, `Balanced`, `Aggressive` risk profiles)
+- `POST /api/v1/analysis/portfolio-report` — accepts portfolio holdings and returns diversification score, collective sentiment risk, summary, and advisory notes
 
-```text
-POST /api/v1/analysis/portfolio-report
-```
+### Persistence CRUD (SQLite)
 
-Accepts a list of portfolio assets (symbol, shares, average price, current price) and returns a diversification score, collective sentiment risk level, a summary, and strategic advisory notes.
+- `GET / POST / POST .../bulk / DELETE /api/v1/portfolio/transactions` — SQLite-backed portfolio transaction persistence
+- `GET / POST / POST .../bulk / DELETE /api/v1/analysis/archive` — SQLite-backed analysis report archive persistence
 
 ## Evaluation Workflow
 
-The backend includes pytest-based evaluation tests for the AI agents. The fixture data is synthetic and can be replaced or extended once real labeled data is collected.
+The backend includes pytest-based evaluation tests covering synthetic regressions, risk profile focus, importance/decay lifecycle, and a 45-article annotated real-news benchmark (`real_news_benchmark.json`).
 
-Run from the `backend` directory:
+Run the deterministic CI suite from the `backend` directory:
 
 ```bash
-pytest tests/evaluation
+pytest tests/evaluation -v
+```
+
+Run a live OpenAI benchmark check against `real_news_benchmark.json` (`OPENAI_API_KEY` required):
+
+```bash
+python -m app.jobs.run_live_benchmark --output .cache/live_benchmark_report.json
 ```
 
 Evaluation files:
 
 - `backend/app/evaluation/metrics.py`
 - `backend/app/evaluation/schemas.py`
+- `backend/app/jobs/run_live_benchmark.py`
 - `backend/tests/evaluation/fixtures/agent_evaluation_cases.json`
-- `backend/tests/evaluation/test_agent_evaluation.py`
 - `backend/tests/evaluation/fixtures/risk_profile_evaluation_cases.json`
+- `backend/tests/evaluation/fixtures/news_importance_decay_cases.json`
+- `backend/tests/evaluation/fixtures/real_news_benchmark.json`
+- `backend/tests/evaluation/test_agent_evaluation.py`
 - `backend/tests/evaluation/test_risk_profile_evaluation.py`
+- `backend/tests/evaluation/test_news_importance_decay_evaluation.py`
+- `backend/tests/evaluation/test_real_news_benchmark_evaluation.py`
 
 ## Tests
 
 The backend has two test suites located in [`backend/tests/`](backend/tests/):
 
-- **API tests** ([`backend/tests/api/`](backend/tests/api/)) — verify that the FastAPI endpoints behave correctly using stubs instead of real OpenAI calls
-- **Evaluation tests** ([`backend/tests/evaluation/`](backend/tests/evaluation/)) — verify the quality of AI agent outputs against fixture-based expected results
+- **API tests** ([`backend/tests/api/`](backend/tests/api/)) — verify FastAPI endpoints, SQLite repositories, news providers fallback, collector, decay/pruning, and agents using isolated stubs
+- **Evaluation tests** ([`backend/tests/evaluation/`](backend/tests/evaluation/)) — verify AI agent quality thresholds, citation integrity, importance/decay behavior, and latency constraints
 
-Run all tests from the `backend` directory:
+Run backend tests & lint from `backend`:
 
 ```bash
 pytest tests/api -v
 pytest tests/evaluation -v
+ruff check .
+```
+
+Run frontend lint, Vitest tests, and build from `frontend`:
+
+```bash
+npm run lint
+npm test -- --run
+npm run build
 ```
 
 ## CI/CD Pipeline
@@ -333,7 +396,7 @@ The project uses GitHub Actions for continuous integration. The pipeline runs au
 - **Backend Tests** — runs `pytest tests/api`
 - **Backend Evaluation Tests** — runs `pytest tests/evaluation`
 - **Backend Lint** — runs `ruff check` to enforce code quality
-- **Frontend Build** — runs `npm run build` to verify the React app compiles
+- **Frontend Build** — runs `npm run lint`, `npm test -- --run`, and `npm run build`
 
 Pipeline configuration: [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
 
@@ -353,10 +416,10 @@ A detailed report of all AI tools used during development (OpenAI API, Claude Co
 | US6  | As a user, I want to see the reasoning behind the recommendation so that I can understand why that decision was suggested.                                    | Medium   | Done        |
 | US7  | As a user, I want to save favorite tickers so that I can track them more easily.                                                                              | Medium   | Done        |
 | US8  | As a user, I want to see my search history so that I can quickly return to previously analyzed companies.                                                     | Medium   | Done        |
-| US9  | As a user, I want a clean and easy-to-use interface so that I can quickly access the information I need.                                                      | High     | In Progress |
-| US10 | As a developer, I want to automatically test the main functionalities so that I can reduce errors and ensure the application works correctly.                 | High     | In Progress |
+| US9  | As a user, I want a clean and easy-to-use interface so that I can quickly access the information I need.                                                      | High     | Done        |
+| US10 | As a developer, I want to automatically test the main functionalities so that I can reduce errors and ensure the application works correctly.                 | High     | Done        |
 | US11 | As a developer, I want a CI/CD pipeline so that builds and tests run automatically on each commit.                                                            | Medium   | Done        |
-| US12 | As a developer, I want to evaluate the AI agents' output so that I can verify that the results are coherent and useful.                                       | High     | In Progress |
-| US13 | As a user, I want to view an interactive historical stock price chart with sentiment overlays so that I can correlate news with price changes.                | Medium   | To Do       |
+| US12 | As a developer, I want to evaluate the AI agents' output so that I can verify that the results are coherent and useful.                                       | High     | Done        |
+| US13 | As a user, I want to view an interactive historical stock price chart with sentiment overlays so that I can correlate news with price changes.                | Medium   | Done        |
 | US14 | As a user, I want my selected risk profile to customize the AI news report focus so that the analysis aligns with my personal investment strategy.           | Medium   | Done        |
 | US15 | As a user, I want to simulate holding a portfolio of stocks and receive an AI-generated portfolio risk assessment so that I can monitor collective sentiment.  | Low      | Done        |

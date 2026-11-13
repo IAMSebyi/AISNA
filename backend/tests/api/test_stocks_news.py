@@ -5,6 +5,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app.agents.news_importance import NewsImportanceAgent
 from app.api.v1.endpoints import stocks
 from app.main import app
 from app.services import news_cache, news_decay, news_providers
@@ -22,6 +23,7 @@ _FIXTURE_NOW = datetime(2026, 5, 13, 0, 0, tzinfo=timezone(timedelta(0))).timest
 def isolate_news_dependencies(tmp_path, monkeypatch):
     news_cache.clear()
     monkeypatch.setattr(stocks.settings, "NEWS_CACHE_DIR", str(tmp_path / "news"))
+    monkeypatch.setattr(stocks.settings, "OPENAI_API_KEY", None)
     monkeypatch.setattr(news_decay, "get_current_timestamp", lambda: _FIXTURE_NOW)
     monkeypatch.setattr(news_providers.httpx, "AsyncClient", FailingAsyncClient)
     install_fake_yfinance(monkeypatch, [])
@@ -641,4 +643,50 @@ def test_stock_news_legacy_raw_cache_format_is_normalized(monkeypatch):
     assert articles[0]["source"] == "Reuters"
     assert articles[0]["published_at"] == "2026-05-10"
     assert articles[0]["sentiment"] == "Somewhat-Bullish"
+
+
+def test_stock_news_on_demand_fetch_classifies_new_articles_and_watches_symbol(monkeypatch):
+    class SpyImportanceLLM:
+        def __init__(self):
+            self.calls: list[str] = []
+
+        async def generate_json(self, **kwargs):
+            self.calls.append(kwargs["prompt"])
+            return {
+                "classifications": [
+                    {
+                        "article_index": 1,
+                        "importance_tier": "structural",
+                        "importance_score": 0.92,
+                        "reason": "Long-term services revenue growth driver.",
+                    }
+                ]
+            }
+
+    spy_llm = SpyImportanceLLM()
+    monkeypatch.setattr(
+        stocks,
+        "get_news_importance_agent",
+        lambda: NewsImportanceAgent(llm_client=spy_llm),
+    )
+    install_fake_alpha_vantage(monkeypatch, _AAPL_FEED)
+
+    first = client.get("/api/v1/stocks/AAPL/news?limit=5&include_importance=true")
+    assert first.status_code == 200
+    items = first.json()
+    assert len(items) == 1
+    assert items[0]["importance_tier"] == "structural"
+    assert items[0]["importance_score"] == pytest.approx(0.92)
+    assert items[0]["effective_weight"] > 0.8
+    assert len(spy_llm.calls) == 1
+
+    sync_state = news_cache.get_repository().get_sync_state("AAPL")
+    assert sync_state is not None
+    assert sync_state["is_watched"] is True
+
+    # Expire TTL and refetch same article: already-persisted hash should NOT re-run LLM.
+    news_cache._store["AAPL"]["fetched_at"] = time.time() - 9999
+    second = client.get("/api/v1/stocks/AAPL/news?limit=5&include_importance=true")
+    assert second.status_code == 200
+    assert len(spy_llm.calls) == 1
 

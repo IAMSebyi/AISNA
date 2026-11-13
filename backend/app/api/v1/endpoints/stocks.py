@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import yfinance as yf
 from fastapi import APIRouter, HTTPException, Query
 
+from app.agents.news_importance import NewsImportanceAgent
 from app.core.config import settings
 from app.schemas.stock import (
     MarketSnapshot,
@@ -15,6 +16,7 @@ from app.schemas.stock import (
     StockQuote,
 )
 from app.services import news_cache
+from app.services.news_collector import NewsCollectorService
 from app.services.news_decay import score_and_sort_articles
 from app.services.news_providers import (
     AlphaVantageNewsProvider,
@@ -38,6 +40,11 @@ def get_news_providers() -> list[NewsProvider]:
         AlphaVantageNewsProvider(api_key=settings.ALPHA_VANTAGE_API_KEY),
         YahooFinanceNewsProvider(),
     ]
+
+
+def get_news_importance_agent() -> NewsImportanceAgent:
+    """Return the importance classifier used when ingesting new on-demand articles."""
+    return NewsImportanceAgent()
 
 @router.get("/market/snapshot", response_model=list[MarketSnapshot])
 def get_market_snapshot(symbols: str = "AAPL,MSFT,NVDA,GOOGL,AMZN,META,TSLA"):
@@ -216,7 +223,17 @@ async def get_stock_news(
         fetch_result = await fetch_news_with_fallback(symbol, get_news_providers())
         if fetch_result.articles:
             if settings.NEWS_CACHE_ENABLED:
-                news_cache.set(symbol, fetch_result.articles)
+                collector = NewsCollectorService(
+                    repository=news_cache.get_repository(),
+                    importance_agent=get_news_importance_agent(),
+                )
+                await collector.ingest_fetched_articles(
+                    symbol,
+                    fetch_result.articles,
+                    provider_name=fetch_result.provider_name,
+                    saw_rate_limit=fetch_result.saw_rate_limit,
+                    mark_cache_fresh=True,
+                )
                 persisted, _ = news_cache.get(
                     symbol, include_metadata=include_importance
                 )

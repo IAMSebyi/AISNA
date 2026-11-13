@@ -274,3 +274,57 @@ async def test_c1_news_report_latency_under_5_seconds():
     p90_index = max(0, int(0.9 * len(latencies_seconds)) - 1)
     assert latencies_seconds[p90_index] < 5.0
     assert max(latencies_seconds) < 5.0
+
+
+@pytest.mark.anyio
+async def test_live_benchmark_job_evaluates_report_and_importance_agents():
+    from app.jobs.run_live_benchmark import run_live_benchmark
+
+    articles = _load_benchmark_articles()
+    grouped: dict[str, list[RealNewsBenchmarkArticle]] = defaultdict(list)
+    for art in articles:
+        grouped[art.symbol].append(art)
+
+    report_llm = BenchmarkLLMClient(articles_by_symbol=grouped)
+
+    class CombinedBenchmarkLLM:
+        async def generate_json(self, *, schema_name: str, prompt: str, **kwargs) -> dict:
+            if schema_name == "news_importance_batch":
+                ticker_line = next(
+                    line for line in prompt.splitlines() if line.startswith("Ticker:")
+                )
+                symbol = ticker_line.split(":", 1)[1].strip()
+                batch_by_title = {art.title: art for art in grouped[symbol]}
+                json_part = prompt.split("Articles JSON:\n", 1)[1]
+                items = json.loads(json_part)
+                return {
+                    "classifications": [
+                        {
+                            "article_index": item["article_index"],
+                            "importance_tier": batch_by_title[item["title"]].expected_importance_tier,
+                            "importance_score": 0.85,
+                            "reason": "Benchmark ground truth tier.",
+                        }
+                        for item in items
+                    ]
+                }
+            return await report_llm.generate_json(prompt=prompt, **kwargs)
+
+    summary = await run_live_benchmark(llm_client=CombinedBenchmarkLLM())
+    assert summary["passed"] is True
+    assert summary["article_count"] == 45
+    assert summary["sentiment_accuracy"] == 1.0
+    assert summary["importance_accuracy"] is not None
+    assert summary["importance_accuracy"] >= 0.85
+    assert summary["p90_latency_seconds"] < 5.0
+
+
+def test_live_benchmark_cli_exits_cleanly_when_openai_key_missing(monkeypatch, capsys):
+    from app.core.config import settings
+    from app.jobs.run_live_benchmark import main
+
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", None)
+    exit_code = main([])
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "OPENAI_API_KEY" in captured.err

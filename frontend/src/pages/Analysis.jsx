@@ -12,7 +12,7 @@ import {
 import { analyzeNewsReport } from '../services/analysisApi';
 import { isFavoriteTicker, toggleFavoriteTicker } from '../services/favoritesStorage';
 import { addSearchHistoryItem, clearSearchHistory, getSearchHistory } from '../services/searchHistoryStorage';
-import { fetchStockNews, isValidStockSymbol, normalizeStockSymbol } from '../services/stocksApi';
+import { fetchStockNews, isValidStockSymbol, normalizeStockSymbol, syncStockNews } from '../services/stocksApi';
 import StockChart from '../components/StockChart';
 import { getProfile } from '../services/profileStorage';
 
@@ -51,6 +51,21 @@ const recommendationStyles = {
   Buy: 'text-emerald-300 bg-emerald-400/10 border-emerald-400/30',
   Hold: 'text-sky-200 bg-sky-400/10 border-sky-400/30',
   Sell: 'text-red-300 bg-red-400/10 border-red-400/30',
+};
+
+const IMPORTANCE_TIER_META = {
+  structural: {
+    label: 'Long-term',
+    style: 'text-amber-300 bg-amber-400/10 border-amber-400/30',
+  },
+  tactical: {
+    label: 'Medium-term',
+    style: 'text-sky-200 bg-sky-400/10 border-sky-400/30',
+  },
+  ephemeral: {
+    label: 'Short-term',
+    style: 'text-on-surface-variant bg-surface-container-high border-outline-variant/30',
+  },
 };
 
 const SENTIMENT_OPTIONS = [
@@ -214,6 +229,7 @@ export default function Analysis() {
   const [sentiment, setSentiment] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isFetchingNews, setIsFetchingNews] = useState(false);
+  const [isSyncingNews, setIsSyncingNews] = useState(false);
   const [error, setError] = useState('');
   const [newsNotice, setNewsNotice] = useState('');
   const [lastFetchedSymbol, setLastFetchedSymbol] = useState(initialSymbol);
@@ -288,6 +304,33 @@ export default function Analysis() {
     setExpandedIndex(0);
   };
 
+  const applyFetchedArticles = (fetchedArticles, targetSymbol) => {
+    setNewsArticles(fetchedArticles);
+    if (fetchedArticles.some((article) => article.source === 'Alpha Vantage Fallback')) {
+      setNewsNotice('The news provider did not return live articles, so a fallback item is shown.');
+    }
+    setShowArticleEditor(false);
+    setArticles(fetchedArticles.map((article) => ({
+      title: article.title || '',
+      source: article.source || '',
+      url: article.url || '',
+      published_at: article.published_at || '',
+      description: article.description || '',
+      content: article.content || '',
+      sentiment: article.sentiment || '',
+      category: article.category || '',
+      relevance_score: typeof article.relevance_score === 'number' ? article.relevance_score : null,
+      sentiment_score: typeof article.sentiment_score === 'number' ? article.sentiment_score : null,
+      effective_weight: typeof article.effective_weight === 'number' ? article.effective_weight : null,
+      importance_tier: article.importance_tier || null,
+      importance_score: typeof article.importance_score === 'number' ? article.importance_score : null,
+      importance_reason: article.importance_reason || '',
+    })));
+    setLastFetchedSymbol(targetSymbol);
+    setSearchHistory(addSearchHistoryItem(targetSymbol));
+    setExpandedIndex(0);
+  };
+
   const handleFetchNews = async () => {
     if (!symbolIsValid) {
       setError('Enter a valid ticker using letters, numbers, dots, or hyphens.');
@@ -302,36 +345,54 @@ export default function Analysis() {
     setActiveResultPanel('');
 
     try {
-      const fetchedArticles = await fetchStockNews(normalizedSymbol, 5);
+      const fetchedArticles = await fetchStockNews(normalizedSymbol, 5, { includeImportance: true });
       if (fetchedArticles.length === 0) {
         setNewsNotice('No news articles were found for this ticker.');
         setNewsArticles([]);
       } else {
-        setNewsArticles(fetchedArticles);
-        if (fetchedArticles.some((article) => article.source === 'Alpha Vantage Fallback')) {
-          setNewsNotice('The news provider did not return live articles, so a fallback item is shown.');
-        }
-        setShowArticleEditor(false);
-        setArticles(fetchedArticles.map(article => ({
-          title: article.title || '',
-          source: article.source || '',
-          url: article.url || '',
-          published_at: article.published_at || '',
-          description: article.description || '',
-          content: article.content || '',
-          sentiment: article.sentiment || '',
-          category: article.category || '',
-          relevance_score: typeof article.relevance_score === 'number' ? article.relevance_score : null,
-          sentiment_score: typeof article.sentiment_score === 'number' ? article.sentiment_score : null,
-        })));
-        setLastFetchedSymbol(normalizedSymbol);
-        setSearchHistory(addSearchHistoryItem(normalizedSymbol));
-        setExpandedIndex(0);
+        applyFetchedArticles(fetchedArticles, normalizedSymbol);
       }
     } catch (err) {
       setError(err.message || 'Failed to fetch news.');
     } finally {
       setIsFetchingNews(false);
+    }
+  };
+
+  const handleSyncNews = async () => {
+    if (!symbolIsValid) {
+      setError('Enter a valid ticker using letters, numbers, dots, or hyphens.');
+      return;
+    }
+
+    setIsSyncingNews(true);
+    setError('');
+    setNewsNotice('');
+
+    try {
+      const syncSummary = await syncStockNews([normalizedSymbol], 5);
+      const outcome = syncSummary.outcomes?.[0];
+      const fetchedArticles = await fetchStockNews(normalizedSymbol, 5, { includeImportance: true });
+
+      if (fetchedArticles.length > 0) {
+        applyFetchedArticles(fetchedArticles, normalizedSymbol);
+      } else {
+        setNewsArticles([]);
+      }
+
+      if (outcome) {
+        setNewsNotice(
+          `Synced ${normalizedSymbol} (${outcome.status}): ${outcome.fetched_count} fetched, `
+          + `${outcome.new_articles_inserted} new, ${outcome.articles_classified} classified; `
+          + `${syncSummary.pruned_archived} archived.`,
+        );
+      } else {
+        setNewsNotice(`Sync completed for ${normalizedSymbol}.`);
+      }
+    } catch (err) {
+      setError(err.message || 'Failed to sync news.');
+    } finally {
+      setIsSyncingNews(false);
     }
   };
 
@@ -372,6 +433,7 @@ export default function Analysis() {
     setSymbol(norm);
     setLastFetchedSymbol(norm);
     setArticles(record.articles);
+    setNewsArticles(record.articles || []);
     applyReport(record.report);
     setNewsNotice(`Loaded saved ${record.symbol} report from ${formatHistoryTime(record.createdAt)}.`);
     setError('');
@@ -398,19 +460,30 @@ export default function Analysis() {
 
     const payloadArticles = articles
       .filter((article) => String(article.title || '').trim())
-      .map((article) => ({
-        ...article,
-        title: String(article.title || '').trim(),
-        source: String(article.source || '').trim(),
-        url: String(article.url || '').trim(),
-        published_at: String(article.published_at || '').trim(),
-        description: String(article.description || '').trim() || null,
-        content: String(article.content || '').trim() || null,
-        sentiment: String(article.sentiment || '').trim() || null,
-        category: String(article.category || '').trim() || null,
-        relevance_score: typeof article.relevance_score === 'number' ? article.relevance_score : null,
-        sentiment_score: typeof article.sentiment_score === 'number' ? article.sentiment_score : null,
-      }));
+      .map((article) => {
+        const cleaned = {
+          title: String(article.title || '').trim(),
+          source: String(article.source || '').trim(),
+          url: String(article.url || '').trim(),
+          published_at: String(article.published_at || '').trim(),
+          description: String(article.description || '').trim() || null,
+          content: String(article.content || '').trim() || null,
+          sentiment: String(article.sentiment || '').trim() || null,
+          category: String(article.category || '').trim() || null,
+          relevance_score: typeof article.relevance_score === 'number' ? article.relevance_score : null,
+          sentiment_score: typeof article.sentiment_score === 'number' ? article.sentiment_score : null,
+        };
+        if (typeof article.effective_weight === 'number') {
+          cleaned.effective_weight = article.effective_weight;
+        }
+        if (article.importance_tier) {
+          cleaned.importance_tier = article.importance_tier;
+        }
+        if (typeof article.importance_score === 'number') {
+          cleaned.importance_score = article.importance_score;
+        }
+        return cleaned;
+      });
 
     const activeProfile = getProfile();
     const validationError = validateAnalysisInput(normalizedSymbol, payloadArticles);
@@ -473,14 +546,26 @@ export default function Analysis() {
                 <h2 className="font-headline-md text-headline-md text-on-surface">Input</h2>
                 <p className="font-body-md text-body-md text-on-surface-variant mt-1">Search a ticker, fetch news, then analyze the selected articles.</p>
               </div>
-              <button
-                className="inline-flex items-center gap-2 rounded-lg border border-outline-variant/40 px-3 py-2 text-on-surface-variant hover:text-on-surface hover:border-primary transition-colors font-label-sm text-label-sm"
-                type="button"
-                onClick={resetSample}
-              >
-                <span className="material-symbols-outlined text-base">restart_alt</span>
-                Sample
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  className="inline-flex items-center gap-2 rounded-lg border border-outline-variant/40 px-3 py-2 text-on-surface-variant hover:text-on-surface hover:border-primary transition-colors font-label-sm text-label-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                  type="button"
+                  onClick={handleSyncNews}
+                  disabled={isSyncingNews || isFetchingNews || !symbolIsValid}
+                  title="Collect new articles, classify importance, and prune stale cache"
+                >
+                  <span aria-hidden="true" className={`material-symbols-outlined text-base ${isSyncingNews ? 'animate-spin' : ''}`}>sync</span>
+                  {isSyncingNews ? 'Syncing' : 'Sync'}
+                </button>
+                <button
+                  className="inline-flex items-center gap-2 rounded-lg border border-outline-variant/40 px-3 py-2 text-on-surface-variant hover:text-on-surface hover:border-primary transition-colors font-label-sm text-label-sm"
+                  type="button"
+                  onClick={resetSample}
+                >
+                  <span className="material-symbols-outlined text-base">restart_alt</span>
+                  Sample
+                </button>
+              </div>
             </div>
 
             <label className="flex flex-col gap-2">
@@ -994,6 +1079,8 @@ function NewsArticleCard({ article, index }) {
   const normalizedSentiment = normalizeProviderSentiment(article.sentiment);
   const sentimentStyle = sentimentStyles[normalizedSentiment] || sentimentStyles.neutral;
   const description = article.description || article.content || 'No description available.';
+  const importanceMeta = article.importance_tier ? IMPORTANCE_TIER_META[article.importance_tier] : null;
+  const hasWeight = typeof article.effective_weight === 'number';
 
   return (
     <article className="rounded-lg border border-outline-variant/20 bg-surface-container/60 p-md flex flex-col gap-sm">
@@ -1004,17 +1091,34 @@ function NewsArticleCard({ article, index }) {
           </div>
           <h3 className="font-label-sm text-label-sm text-on-surface">{article.title || 'Untitled article'}</h3>
         </div>
-        {article.sentiment && (
-          <span className={`inline-flex w-fit rounded border px-2 py-1 font-label-sm text-[11px] uppercase ${sentimentStyle}`}>
-            {article.sentiment}
-          </span>
-        )}
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {importanceMeta && (
+            <span
+              className={`inline-flex w-fit rounded border px-2 py-1 font-label-sm text-[11px] uppercase ${importanceMeta.style}`}
+              title={article.importance_reason || `${article.importance_tier} impact`}
+            >
+              {importanceMeta.label}
+            </span>
+          )}
+          {article.sentiment && (
+            <span className={`inline-flex w-fit rounded border px-2 py-1 font-label-sm text-[11px] uppercase ${sentimentStyle}`}>
+              {article.sentiment}
+            </span>
+          )}
+        </div>
       </div>
       <p className="font-body-md text-body-md text-on-surface-variant">{description}</p>
-      {typeof article.relevance_score === 'number' && (
-        <span className="font-data-mono text-[11px] text-on-surface-variant">
-          Relevance: {Math.round(article.relevance_score * 100)}%
-        </span>
+      {(typeof article.relevance_score === 'number' || hasWeight) && (
+        <div className="flex flex-wrap items-center gap-3 font-data-mono text-[11px] text-on-surface-variant">
+          {typeof article.relevance_score === 'number' && (
+            <span>Relevance: {Math.round(article.relevance_score * 100)}%</span>
+          )}
+          {hasWeight && (
+            <span title={article.importance_reason || 'Time-decayed importance weight'}>
+              Weight: {Math.round(article.effective_weight * 100)}%
+            </span>
+          )}
+        </div>
       )}
       {article.url && (
         <a
