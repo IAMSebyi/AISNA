@@ -7,8 +7,15 @@ import yfinance as yf
 from fastapi import APIRouter, HTTPException, Query
 
 from app.core.config import settings
-from app.schemas.stock import MarketSnapshot, NewsArticle, StockHistory, StockQuote
+from app.schemas.stock import (
+    MarketSnapshot,
+    NewsArticle,
+    NewsArticleWithImportance,
+    StockHistory,
+    StockQuote,
+)
 from app.services import news_cache
+from app.services.news_decay import score_and_sort_articles
 from app.services.news_providers import (
     AlphaVantageNewsProvider,
     NewsProvider,
@@ -170,14 +177,26 @@ def get_stock_history(symbol: str, period: str = "1mo"):
             detail=f"Could not fetch stock history: {e!s}",
         )
 
-@router.get("/{symbol}/news", response_model=list[NewsArticle])
-async def get_stock_news(symbol: str, limit: int = Query(default=5, ge=1, le=20)):
+@router.get(
+    "/{symbol}/news",
+    response_model=list[NewsArticleWithImportance] | list[NewsArticle],
+)
+async def get_stock_news(
+    symbol: str,
+    limit: int = Query(default=5, ge=1, le=20),
+    include_importance: bool = Query(default=False),
+):
     symbol = _normalize_symbol(symbol)
 
     if settings.NEWS_CACHE_ENABLED:
-        cached_articles, is_stale = news_cache.get(symbol)
+        cached_articles, is_stale = news_cache.get(
+            symbol, include_metadata=include_importance
+        )
         if cached_articles is not None and not is_stale:
-            return _prepare_cached_articles(cached_articles, symbol)[:limit]
+            return _format_news_response(
+                _prepare_cached_articles(cached_articles, symbol)[:limit],
+                include_importance=include_importance,
+            )
     else:
         cached_articles, is_stale = None, False
 
@@ -185,19 +204,40 @@ async def get_stock_news(symbol: str, limit: int = Query(default=5, ge=1, le=20)
     async with lock:
         # Re-check after acquiring lock (another coroutine may have fetched while we waited)
         if settings.NEWS_CACHE_ENABLED:
-            cached_articles, is_stale = news_cache.get(symbol)
+            cached_articles, is_stale = news_cache.get(
+                symbol, include_metadata=include_importance
+            )
             if cached_articles is not None and not is_stale:
-                return _prepare_cached_articles(cached_articles, symbol)[:limit]
+                return _format_news_response(
+                    _prepare_cached_articles(cached_articles, symbol)[:limit],
+                    include_importance=include_importance,
+                )
 
         fetch_result = await fetch_news_with_fallback(symbol, get_news_providers())
         if fetch_result.articles:
             if settings.NEWS_CACHE_ENABLED:
                 news_cache.set(symbol, fetch_result.articles)
-            return fetch_result.articles[:limit]
+                persisted, _ = news_cache.get(
+                    symbol, include_metadata=include_importance
+                )
+                if persisted:
+                    return _format_news_response(
+                        _prepare_cached_articles(persisted, symbol)[:limit],
+                        include_importance=include_importance,
+                    )
+            scored_live = score_and_sort_articles(fetch_result.articles)
+            if scored_live:
+                return _format_news_response(
+                    scored_live[:limit],
+                    include_importance=include_importance,
+                )
 
         if cached_articles is not None:
             logger.info("Serving stale cache for %s after providers returned no articles", symbol)
-            return _prepare_cached_articles(cached_articles, symbol)[:limit]
+            return _format_news_response(
+                _prepare_cached_articles(cached_articles, symbol)[:limit],
+                include_importance=include_importance,
+            )
 
         if fetch_result.all_failed_with_errors:
             raise HTTPException(
@@ -205,7 +245,17 @@ async def get_stock_news(symbol: str, limit: int = Query(default=5, ge=1, le=20)
                 detail="Stock news provider is currently unavailable. Please try again later.",
             )
 
-        return _fallback_news(symbol)[:limit]
+        return _format_news_response(
+            _fallback_news(symbol)[:limit],
+            include_importance=include_importance,
+        )
+
+
+def _format_news_response(
+    articles: list[dict], *, include_importance: bool
+) -> list[NewsArticleWithImportance] | list[NewsArticle]:
+    model_cls = NewsArticleWithImportance if include_importance else NewsArticle
+    return [model_cls.model_validate(item) for item in articles]
 
 
 def _prepare_cached_articles(cached_items: list, symbol: str) -> list[dict]:

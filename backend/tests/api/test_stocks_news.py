@@ -1,4 +1,5 @@
 import time
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -6,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.api.v1.endpoints import stocks
 from app.main import app
-from app.services import news_cache, news_providers
+from app.services import news_cache, news_decay, news_providers
 from app.services.news_providers import (
     NewsProviderError,
     NewsRateLimitError,
@@ -14,12 +15,14 @@ from app.services.news_providers import (
 )
 
 client = TestClient(app)
+_FIXTURE_NOW = datetime(2026, 5, 13, 0, 0, tzinfo=timezone(timedelta(0))).timestamp()
 
 
 @pytest.fixture(autouse=True)
 def isolate_news_dependencies(tmp_path, monkeypatch):
     news_cache.clear()
     monkeypatch.setattr(stocks.settings, "NEWS_CACHE_DIR", str(tmp_path / "news"))
+    monkeypatch.setattr(news_decay, "get_current_timestamp", lambda: _FIXTURE_NOW)
     install_fake_yfinance(monkeypatch, [])
     yield
     news_cache.clear()

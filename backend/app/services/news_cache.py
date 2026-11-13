@@ -6,10 +6,30 @@ import time
 from typing import Any
 
 from app.core.config import settings
+from app.services.news_decay import (
+    PRUNE_THRESHOLD,
+    prune_expired_articles,
+    score_and_sort_articles,
+)
 from app.services.news_providers import map_alpha_vantage_article
 from app.services.news_repository import NewsRepository
 
 logger = logging.getLogger(__name__)
+
+_ARTICLE_PUBLIC_KEYS = (
+    "source",
+    "time",
+    "title",
+    "sentiment",
+    "sentiment_score",
+    "relevance_score",
+    "overall_sentiment",
+    "category",
+    "url",
+    "published_at",
+    "description",
+    "content",
+)
 
 _store: dict[str, dict[str, Any]] = {}
 _locks: dict[str, asyncio.Lock] = {}
@@ -76,12 +96,21 @@ def get_repository() -> NewsRepository:
     return _repository
 
 
-def get(symbol: str) -> tuple[list[Any] | None, bool]:
-    """Return (articles, is_stale). articles is None when not cached at all."""
+def _strip_metadata(article: dict[str, Any]) -> dict[str, Any]:
+    return {key: article.get(key) for key in _ARTICLE_PUBLIC_KEYS}
+
+
+def get(
+    symbol: str,
+    *,
+    include_metadata: bool = False,
+    now: float | None = None,
+) -> tuple[list[Any] | None, bool]:
+    """Return (active_articles, is_stale). articles is None when no active articles are cached."""
     normalized_symbol = symbol.strip().upper()
     _migrate_legacy_json_cache()
 
-    articles = _repository.get_articles(normalized_symbol)
+    articles = _repository.get_articles(normalized_symbol, include_metadata=True)
     if not articles:
         return None, False
 
@@ -98,7 +127,29 @@ def get(symbol: str) -> tuple[list[Any] | None, bool]:
 
     age = time.time() - fetched_at
     is_stale = age >= settings.NEWS_CACHE_TTL_SECONDS
-    return articles, is_stale
+
+    active = score_and_sort_articles(articles, now=now)
+    if not active:
+        return None, is_stale
+
+    if not include_metadata:
+        active = [_strip_metadata(item) for item in active]
+    return active, is_stale
+
+
+def prune(
+    *,
+    now: float | None = None,
+    prune_threshold: float = PRUNE_THRESHOLD,
+    symbol: str | None = None,
+) -> dict[str, int]:
+    """Archive and purge decayed articles from the underlying SQLite repository."""
+    return prune_expired_articles(
+        _repository,
+        now=now,
+        prune_threshold=prune_threshold,
+        symbol=symbol,
+    )
 
 
 def set(symbol: str, feed: list[Any]) -> None:

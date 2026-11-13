@@ -260,12 +260,67 @@ class NewsRepository:
             SELECT *
             FROM news_articles
             {where_clause}
-            ORDER BY published_at DESC, fetched_at DESC, id DESC
+            ORDER BY published_at DESC, fetched_at DESC, id ASC
         """
         with self._connect() as conn:
             rows = conn.execute(query, (normalized_symbol,)).fetchall()
 
         return [self._row_to_dict(row, include_metadata=include_metadata) for row in rows]
+
+    def list_active_articles(self, symbol: str | None = None) -> list[dict[str, Any]]:
+        """Retrieve all non-archived articles (with metadata) for one or all symbols."""
+        if symbol is not None:
+            return self.get_articles(symbol, include_archived=False, include_metadata=True)
+
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT *
+                FROM news_articles
+                WHERE is_archived = 0
+                ORDER BY published_at DESC, fetched_at DESC, id ASC
+                """
+            ).fetchall()
+        return [self._row_to_dict(row, include_metadata=True) for row in rows]
+
+    def archive_articles(self, article_ids: Sequence[int], *, expires_at: float) -> int:
+        """Mark articles as archived and set their hard-deletion timestamp."""
+        unique_ids = [int(article_id) for article_id in dict.fromkeys(article_ids)]
+        if not unique_ids:
+            return 0
+
+        placeholders = ", ".join("?" for _ in unique_ids)
+        query = (
+            f"UPDATE news_articles SET is_archived = 1, expires_at = ? "
+            f"WHERE id IN ({placeholders}) AND is_archived = 0"
+        )
+        with self._connect() as conn:
+            cursor = conn.execute(query, [expires_at, *unique_ids])
+            return cursor.rowcount
+
+    def delete_expired_archived(self, *, now: float, symbol: str | None = None) -> int:
+        """Permanently delete archived articles whose retention period has elapsed."""
+        with self._connect() as conn:
+            if symbol is not None:
+                normalized_symbol = symbol.strip().upper()
+                cursor = conn.execute(
+                    """
+                    DELETE FROM news_articles
+                    WHERE symbol = ? AND is_archived = 1
+                      AND expires_at IS NOT NULL AND expires_at <= ?
+                    """,
+                    (normalized_symbol, now),
+                )
+            else:
+                cursor = conn.execute(
+                    """
+                    DELETE FROM news_articles
+                    WHERE is_archived = 1
+                      AND expires_at IS NOT NULL AND expires_at <= ?
+                    """,
+                    (now,),
+                )
+            return cursor.rowcount
 
     def get_sync_state(self, symbol: str) -> dict[str, Any] | None:
         """Fetch sync metadata for a symbol, or None if never synced."""

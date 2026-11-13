@@ -1,12 +1,15 @@
 import json
 import sqlite3
 import time
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from app.core.config import settings
 from app.services import news_cache
 from app.services.news_repository import NewsRepository, compute_article_hash
+
+_UTC = timezone(timedelta(0))
 
 
 @pytest.fixture
@@ -192,12 +195,16 @@ def test_repository_sync_state_and_due_symbols_ordering(isolated_repo: NewsRepos
 def test_news_cache_accumulates_incrementally_and_persists_across_clear(
     isolated_repo: NewsRepository,
 ):
+    today = datetime.now(_UTC).date()
+    yesterday = (today - timedelta(days=1)).isoformat()
+    today_iso = today.isoformat()
+
     first_batch = [
         {
             "title": "Apple announces MacBook Air update",
             "source": "Reuters",
             "url": "https://example.com/macbook-air",
-            "published_at": "2026-05-10",
+            "published_at": yesterday,
             "description": "Updated M-series processor.",
             "content": "Updated M-series processor.",
         }
@@ -207,7 +214,7 @@ def test_news_cache_accumulates_incrementally_and_persists_across_clear(
             "title": "Apple opens new AI research lab",
             "source": "Bloomberg",
             "url": "https://example.com/apple-ai-lab",
-            "published_at": "2026-05-11",
+            "published_at": today_iso,
             "description": "Focus on on-device models.",
             "content": "Focus on on-device models.",
         }
@@ -235,6 +242,7 @@ def test_news_cache_migrates_legacy_json_file(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "NEWS_CACHE_DIR", str(cache_dir))
     monkeypatch.setattr(settings, "NEWS_DB_PATH", str(db_path))
 
+    today_iso = datetime.now(_UTC).date().isoformat()
     legacy_file = cache_dir / "TSLA.json"
     legacy_file.write_text(
         json.dumps(
@@ -245,7 +253,7 @@ def test_news_cache_migrates_legacy_json_file(tmp_path, monkeypatch):
                         "title": "Tesla expands charging network",
                         "source": "Reuters",
                         "url": "https://example.com/tesla-charging",
-                        "published_at": "2026-05-11",
+                        "published_at": today_iso,
                         "description": "More Supercharger stations announced.",
                         "content": "More Supercharger stations announced.",
                     }

@@ -17,6 +17,14 @@ class NewsArticle(BaseModel):
     description: str | None = None
     content: str | None = None
 
+
+class NewsArticleWithImportance(NewsArticle):
+    importance_tier: str | None = None
+    importance_score: float | None = None
+    effective_weight: float | None = None
+    half_life_hours: float | None = None
+    importance_reason: str | None = None
+
 class StockQuote(BaseModel):
     symbol: str
     name: str
