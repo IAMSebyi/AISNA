@@ -1,33 +1,35 @@
 import logging
 import random
 import re
-from datetime import datetime
 
-import httpx
 import yfinance as yf
 from fastapi import APIRouter, HTTPException, Query
 
 from app.core.config import settings
 from app.schemas.stock import MarketSnapshot, NewsArticle, StockHistory, StockQuote
 from app.services import news_cache
+from app.services.news_providers import (
+    AlphaVantageNewsProvider,
+    NewsProvider,
+    YahooFinanceNewsProvider,
+    fetch_news_with_fallback,
+    filter_relevant_articles,
+    map_alpha_vantage_article,
+)
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-ALPHA_VANTAGE_NEWS_URL = "https://www.alphavantage.co/query"
 SYMBOL_PATTERN = re.compile(r"^[A-Z0-9.-]{1,12}$")
-MIN_PROVIDER_RELEVANCE_SCORE = 0.05
-KNOWN_COMPANY_TERMS = {
-    "AAPL": ["apple", "iphone", "ipad", "mac", "vision pro", "app store"],
-    "MSFT": ["microsoft", "azure", "windows", "xbox", "copilot", "linkedin"],
-    "GOOGL": ["alphabet", "google", "youtube", "gemini"],
-    "GOOG": ["alphabet", "google", "youtube", "gemini"],
-    "AMZN": ["amazon", "aws", "prime video"],
-    "META": ["meta", "facebook", "instagram", "whatsapp", "threads"],
-    "TSLA": ["tesla", "model y", "model 3", "cybertruck"],
-    "NVDA": ["nvidia", "gpu", "cuda", "blackwell"],
-}
+
+
+def get_news_providers() -> list[NewsProvider]:
+    """Return the ordered list of news providers (primary first, then fallbacks)."""
+    return [
+        AlphaVantageNewsProvider(api_key=settings.ALPHA_VANTAGE_API_KEY),
+        YahooFinanceNewsProvider(),
+    ]
 
 @router.get("/market/snapshot", response_model=list[MarketSnapshot])
 def get_market_snapshot(symbols: str = "AAPL,MSFT,NVDA,GOOGL,AMZN,META,TSLA"):
@@ -126,74 +128,50 @@ async def get_stock_news(symbol: str, limit: int = Query(default=5, ge=1, le=20)
     symbol = _normalize_symbol(symbol)
 
     if settings.NEWS_CACHE_ENABLED:
-        cached_feed, is_stale = news_cache.get(symbol)
-        if cached_feed is not None and not is_stale:
-            return _process_feed(cached_feed, symbol)[:limit]
+        cached_articles, is_stale = news_cache.get(symbol)
+        if cached_articles is not None and not is_stale:
+            return _prepare_cached_articles(cached_articles, symbol)[:limit]
     else:
-        cached_feed, is_stale = None, False
+        cached_articles, is_stale = None, False
 
     lock = await news_cache.lock(symbol)
     async with lock:
         # Re-check after acquiring lock (another coroutine may have fetched while we waited)
         if settings.NEWS_CACHE_ENABLED:
-            cached_feed, is_stale = news_cache.get(symbol)
-            if cached_feed is not None and not is_stale:
-                return _process_feed(cached_feed, symbol)[:limit]
+            cached_articles, is_stale = news_cache.get(symbol)
+            if cached_articles is not None and not is_stale:
+                return _prepare_cached_articles(cached_articles, symbol)[:limit]
 
-        try:
-            async with httpx.AsyncClient() as client:
-                response = await client.get(
-                    ALPHA_VANTAGE_NEWS_URL,
-                    params={
-                        "function": "NEWS_SENTIMENT",
-                        "tickers": symbol,
-                        "apikey": settings.ALPHA_VANTAGE_API_KEY,
-                    },
-                    timeout=10.0,
-                )
-                response.raise_for_status()
-                data = response.json()
-
-            if _is_rate_limited(data):
-                logger.warning("Alpha Vantage rate limit hit for %s", symbol)
-                if cached_feed is not None:
-                    return _process_feed(cached_feed, symbol)[:limit]
-                return _fallback_news(symbol)[:limit]
-
-            feed = data.get("feed") or []
-            if not feed:
-                logger.warning("Alpha Vantage returned no feed for %s: %s", symbol, data)
-                if cached_feed is not None:
-                    return _process_feed(cached_feed, symbol)[:limit]
-                return _fallback_news(symbol)[:limit]
-
+        fetch_result = await fetch_news_with_fallback(symbol, get_news_providers())
+        if fetch_result.articles:
             if settings.NEWS_CACHE_ENABLED:
-                news_cache.set(symbol, feed)
+                news_cache.set(symbol, fetch_result.articles)
+            return fetch_result.articles[:limit]
 
-            result = _process_feed(feed, symbol)
-            if not result:
-                logger.warning("Alpha Vantage returned no text-relevant articles for %s.", symbol)
-                return _fallback_news(symbol)[:limit]
-            return result[:limit]
+        if cached_articles is not None:
+            logger.info("Serving stale cache for %s after providers returned no articles", symbol)
+            return _prepare_cached_articles(cached_articles, symbol)[:limit]
 
-        except httpx.HTTPError as e:
-            logger.error("Error fetching news for %s: %s", symbol, e)
-            if cached_feed is not None:
-                logger.info("Serving stale cache for %s after fetch error", symbol)
-                return _process_feed(cached_feed, symbol)[:limit]
+        if fetch_result.all_failed_with_errors:
             raise HTTPException(
                 status_code=502,
                 detail="Stock news provider is currently unavailable. Please try again later.",
             )
 
-
-def _is_rate_limited(data: dict) -> bool:
-    return bool(data.get("Note") or data.get("Information"))
+        return _fallback_news(symbol)[:limit]
 
 
-def _process_feed(feed: list, symbol: str) -> list[dict]:
-    mapped = [_map_alpha_vantage_article(item, symbol) for item in feed]
-    return [a for a in mapped if _has_requested_symbol_context(symbol, a)]
+def _prepare_cached_articles(cached_items: list, symbol: str) -> list[dict]:
+    """Normalize legacy raw-feed cache entries or pass through already-normalized articles."""
+    normalized: list[dict] = []
+    for item in cached_items:
+        if not isinstance(item, dict):
+            continue
+        if "time_published" in item and "published_at" not in item:
+            normalized.append(map_alpha_vantage_article(item, symbol))
+        else:
+            normalized.append(item)
+    return filter_relevant_articles(symbol, normalized)
 
 
 def _normalize_symbol(symbol: str) -> str:
@@ -204,69 +182,6 @@ def _normalize_symbol(symbol: str) -> str:
             detail="Ticker symbol must be 1-12 characters and contain only letters, numbers, dots, or hyphens.",
         )
     return normalized_symbol
-
-
-def _map_alpha_vantage_article(item: dict, symbol: str) -> dict:
-    time_published = item.get("time_published", "")
-    summary = item.get("summary", "")
-    ticker_sentiment = _find_ticker_sentiment(item, symbol)
-
-    return {
-        "title": item.get("title", ""),
-        "source": item.get("source", ""),
-        "url": item.get("url", ""),
-        "published_at": _format_alpha_vantage_date(time_published),
-        "description": summary,
-        "content": summary,
-        "time": time_published,
-        "sentiment": ticker_sentiment.get("ticker_sentiment_label")
-        or item.get("overall_sentiment_label", ""),
-        "sentiment_score": _optional_float(ticker_sentiment.get("ticker_sentiment_score")),
-        "relevance_score": _optional_float(ticker_sentiment.get("relevance_score")),
-        "overall_sentiment": item.get("overall_sentiment_label", ""),
-        "category": item.get("category_within_source", ""),
-    }
-
-
-def _format_alpha_vantage_date(time_published: str) -> str:
-    try:
-        return datetime.strptime(time_published, "%Y%m%dT%H%M%S").date().isoformat()
-    except (TypeError, ValueError):
-        return ""
-
-
-def _find_ticker_sentiment(item: dict, symbol: str) -> dict:
-    ticker_sentiments = item.get("ticker_sentiment") or []
-    for ticker_item in ticker_sentiments:
-        if str(ticker_item.get("ticker", "")).upper() == symbol:
-            return ticker_item
-    return {}
-
-
-def _optional_float(value) -> float | None:
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
-def _has_requested_symbol_context(symbol: str, article: dict) -> bool:
-    relevance_score = article.get("relevance_score")
-    if relevance_score is not None and relevance_score < MIN_PROVIDER_RELEVANCE_SCORE:
-        return False
-
-    company_terms = KNOWN_COMPANY_TERMS.get(symbol)
-    if not company_terms:
-        return True
-
-    searchable_text = " ".join(
-        str(article.get(field) or "")
-        for field in ["title", "description", "content", "category"]
-    ).lower()
-    if re.search(rf"\b{re.escape(symbol.lower())}\b", searchable_text):
-        return True
-
-    return any(term in searchable_text for term in company_terms)
 
 
 def _fallback_news(symbol: str) -> list[dict]:
