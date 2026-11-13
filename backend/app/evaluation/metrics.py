@@ -4,14 +4,17 @@ from typing import Any
 from app.evaluation.schemas import (
     EvaluationReport,
     ImportanceDecayEvaluationCase,
+    RealNewsBenchmarkArticle,
     RecommendationEvaluationCase,
     RiskProfileEvaluationCase,
     SentimentEvaluationCase,
     SummaryEvaluationCase,
 )
+from app.schemas.news_report import NewsReportAgentResult
 from app.schemas.news_sentiment import (
     NewsSentimentRecommendationResult,
     NewsSentimentResult,
+    SentimentLabel,
 )
 from app.schemas.news_summary import NewsSummaryResult
 from app.schemas.recommendation import RecommendationResult
@@ -284,6 +287,90 @@ def evaluate_importance_and_decay(
             )
         )
 
+    return _build_report(checks)
+
+
+def evaluate_real_news_benchmark(
+    ground_truth: Sequence[RealNewsBenchmarkArticle],
+    predictions_by_id: Mapping[str, SentimentLabel],
+    reports_with_articles: Sequence[
+        tuple[NewsReportAgentResult, Sequence[RealNewsBenchmarkArticle]]
+    ] = (),
+    *,
+    min_accuracy: float = 0.80,
+) -> EvaluationReport:
+    """Enforce C3 aggregate sentiment accuracy (>=80%) and R2 zero invalid citations."""
+    total = len(ground_truth)
+    predicted_count = sum(1 for item in ground_truth if item.id in predictions_by_id)
+    correct_count = sum(
+        1
+        for item in ground_truth
+        if predictions_by_id.get(item.id) == item.expected_sentiment
+    )
+    accuracy = (correct_count / total) if total > 0 else 0.0
+
+    invalid_citations = 0
+    invalid_article_indexes = 0
+    ungrounded_reports = 0
+
+    for report, batch_articles in reports_with_articles:
+        expected_count = len(batch_articles)
+        sentiment_indexes = [item.article_index for item in report.sentiment.article_sentiments]
+        if (
+            len(sentiment_indexes) != expected_count
+            or set(sentiment_indexes) != set(range(1, expected_count + 1))
+        ):
+            invalid_article_indexes += 1
+
+        if expected_count > 0 and not report.summary.citations:
+            invalid_citations += 1
+
+        cited_keywords: list[str] = []
+        for citation in report.summary.citations:
+            if citation.article_index < 1 or citation.article_index > expected_count:
+                invalid_citations += 1
+                continue
+            source_article = batch_articles[citation.article_index - 1]
+            if citation.url != source_article.url:
+                invalid_citations += 1
+            cited_keywords.extend(source_article.expected_citation_keywords)
+
+        if cited_keywords:
+            summary_blob = " ".join(
+                [
+                    report.summary.short_summary,
+                    report.summary.detailed_summary,
+                    *report.summary.key_points,
+                ]
+            ).lower()
+            if not any(keyword.lower() in summary_blob for keyword in cited_keywords):
+                ungrounded_reports += 1
+
+    checks = [
+        _check(
+            total >= 40 and predicted_count == total,
+            f"all {total} benchmark articles evaluated (predicted={predicted_count})",
+        ),
+        _check(
+            accuracy >= min_accuracy,
+            (
+                f"aggregate sentiment accuracy {accuracy:.3f} ({correct_count}/{total}) "
+                f">= C3 threshold {min_accuracy:.2f}"
+            ),
+        ),
+        _check(
+            invalid_citations == 0,
+            f"zero invalid citations (found {invalid_citations})",
+        ),
+        _check(
+            invalid_article_indexes == 0,
+            f"zero invalid article_sentiment indexes (found {invalid_article_indexes})",
+        ),
+        _check(
+            ungrounded_reports == 0,
+            f"all reports grounded in cited facts (ungrounded={ungrounded_reports})",
+        ),
+    ]
     return _build_report(checks)
 
 

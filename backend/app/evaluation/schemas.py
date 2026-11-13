@@ -64,3 +64,22 @@ class ImportanceDecayEvaluationCase(BaseModel):
     expected_llm_call_count: int = Field(..., ge=0)
     expected_weighted_action: RecommendationLabel | None = None
     article_expectations: list[ImportanceDecayArticleExpectation] = Field(default_factory=list)
+
+
+class RealNewsBenchmarkArticle(BaseModel):
+    id: str
+    symbol: str = Field(..., min_length=1, max_length=12)
+    title: str = Field(..., min_length=1, max_length=240)
+    source: str = Field(..., min_length=1, max_length=120)
+    url: str = Field(..., min_length=1, max_length=2048)
+    published_at: str = Field(..., min_length=1, max_length=40)
+    description: str = Field(..., min_length=1, max_length=1200)
+    content: str = Field(..., min_length=1, max_length=8000)
+    category: str = Field(..., min_length=1, max_length=120)
+    provider_sentiment: str
+    relevance_score: float = Field(..., ge=0.0, le=1.0)
+    sentiment_score: float = Field(..., ge=-1.0, le=1.0)
+    expected_sentiment: SentimentLabel
+    expected_importance_tier: ImportanceTier
+    expected_citation_keywords: list[str] = Field(..., min_length=1)
+    annotation_notes: str = Field(..., min_length=1)
