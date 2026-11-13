@@ -23,6 +23,7 @@ def isolate_news_dependencies(tmp_path, monkeypatch):
     news_cache.clear()
     monkeypatch.setattr(stocks.settings, "NEWS_CACHE_DIR", str(tmp_path / "news"))
     monkeypatch.setattr(news_decay, "get_current_timestamp", lambda: _FIXTURE_NOW)
+    monkeypatch.setattr(news_providers.httpx, "AsyncClient", FailingAsyncClient)
     install_fake_yfinance(monkeypatch, [])
     yield
     news_cache.clear()

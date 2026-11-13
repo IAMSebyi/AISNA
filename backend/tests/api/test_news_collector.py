@@ -63,6 +63,7 @@ def collector_repo(tmp_path, monkeypatch) -> NewsRepository:
     db_path = tmp_path / "collector.db"
     monkeypatch.setattr(settings, "NEWS_CACHE_DIR", str(cache_dir))
     monkeypatch.setattr(settings, "NEWS_DB_PATH", str(db_path))
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", None)
     repo = NewsRepository(str(db_path))
     repo.ensure_schema()
     yield repo

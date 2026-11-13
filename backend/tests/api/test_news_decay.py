@@ -1,11 +1,13 @@
+import time
 from datetime import datetime, timedelta, timezone
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import settings
 from app.main import app
-from app.services import news_cache, news_decay
+from app.services import news_cache, news_decay, news_providers
 from app.services.news_decay import (
     MIN_ACTIVE_WEIGHT,
     PRUNE_THRESHOLD,
@@ -17,6 +19,29 @@ from app.services.news_repository import NewsRepository
 
 client = TestClient(app)
 _UTC = timezone(timedelta(0))
+
+
+class _BlockedAsyncClient:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, traceback):
+        return None
+
+    async def get(self, url, *, params, timeout):
+        raise httpx.ConnectError("Network calls are blocked in unit tests")
+
+
+class _EmptyYFinanceTicker:
+    def __init__(self, symbol: str):
+        self.symbol = symbol
+        self.news = []
+
+
+@pytest.fixture(autouse=True)
+def isolate_external_providers(monkeypatch):
+    monkeypatch.setattr(news_providers.httpx, "AsyncClient", _BlockedAsyncClient)
+    monkeypatch.setattr(news_providers.yf, "Ticker", _EmptyYFinanceTicker)
 
 
 @pytest.fixture
@@ -179,8 +204,8 @@ def test_stock_news_endpoint_sorts_by_effective_weight_and_exposes_optional_meta
     )
     decay_repo.update_sync_state(
         "AAPL",
-        last_fetched_at=now,
-        next_fetch_at=now + 3600,
+        last_fetched_at=time.time(),
+        next_fetch_at=time.time() + 3600,
         last_status="ok",
     )
 
