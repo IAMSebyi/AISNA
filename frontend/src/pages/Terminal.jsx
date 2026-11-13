@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ANALYSIS_ARCHIVE_CHANGED_EVENT, getSavedAnalyses } from '../services/analysisArchiveStorage';
+import {
+  ANALYSIS_ARCHIVE_CHANGED_EVENT,
+  getSavedAnalyses,
+  syncAnalysisArchiveFromBackend,
+} from '../services/analysisArchiveStorage';
 import { FAVORITES_CHANGED_EVENT, getFavoriteTickers } from '../services/favoritesStorage';
 import { getSearchHistory } from '../services/searchHistoryStorage';
 import { fetchStockNews, isValidStockSymbol, normalizeStockSymbol } from '../services/stocksApi';
@@ -35,6 +39,7 @@ export default function Terminal() {
     window.addEventListener(ANALYSIS_ARCHIVE_CHANGED_EVENT, refreshLocalData);
     window.addEventListener(FAVORITES_CHANGED_EVENT, refreshLocalData);
     window.addEventListener('storage', refreshLocalData);
+    void syncAnalysisArchiveFromBackend();
 
     return () => {
       window.removeEventListener(ANALYSIS_ARCHIVE_CHANGED_EVENT, refreshLocalData);

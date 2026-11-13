@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { getTransactions, addTransaction, deleteTransaction, PORTFOLIO_CHANGED_EVENT } from '../services/portfolioStorage';
-import { getSavedAnalyses, ANALYSIS_ARCHIVE_CHANGED_EVENT } from '../services/analysisArchiveStorage';
+import { getTransactions, addTransaction, deleteTransaction, syncPortfolioFromBackend, PORTFOLIO_CHANGED_EVENT } from '../services/portfolioStorage';
+import { getSavedAnalyses, syncAnalysisArchiveFromBackend, ANALYSIS_ARCHIVE_CHANGED_EVENT } from '../services/analysisArchiveStorage';
 import { getFavoriteTickers, FAVORITES_CHANGED_EVENT, removeFavoriteTicker } from '../services/favoritesStorage';
 import { fetchMarketSnapshot, isValidStockSymbol, normalizeStockSymbol } from '../services/stocksApi';
 import { analyzePortfolioReport } from '../services/analysisApi';
@@ -52,6 +52,9 @@ export default function Portfolio() {
     window.addEventListener(ANALYSIS_ARCHIVE_CHANGED_EVENT, handleLocalDataChanged);
     window.addEventListener(PORTFOLIO_CHANGED_EVENT, handleLocalDataChanged);
     window.addEventListener('storage', handleLocalDataChanged);
+
+    void syncPortfolioFromBackend();
+    void syncAnalysisArchiveFromBackend();
 
     return () => {
       window.removeEventListener(FAVORITES_CHANGED_EVENT, handleLocalDataChanged);

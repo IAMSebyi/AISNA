@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
+  ANALYSIS_ARCHIVE_CHANGED_EVENT,
   clearSavedAnalyses,
   findCachedAnalysis,
   getSavedAnalyses,
   removeSavedAnalysis,
   saveAnalysisRecord,
+  syncAnalysisArchiveFromBackend,
 } from '../services/analysisArchiveStorage';
 import { analyzeNewsReport } from '../services/analysisApi';
 import { isFavoriteTicker, toggleFavoriteTicker } from '../services/favoritesStorage';
@@ -222,6 +224,19 @@ export default function Analysis() {
   const [searchHistory, setSearchHistory] = useState(() => getSearchHistory());
   const [savedAnalyses, setSavedAnalyses] = useState(() => getSavedAnalyses());
   const [activeResultPanel, setActiveResultPanel] = useState('');
+
+  useEffect(() => {
+    const refreshArchive = () => {
+      setSavedAnalyses(getSavedAnalyses());
+    };
+    window.addEventListener(ANALYSIS_ARCHIVE_CHANGED_EVENT, refreshArchive);
+    window.addEventListener('storage', refreshArchive);
+    void syncAnalysisArchiveFromBackend();
+    return () => {
+      window.removeEventListener(ANALYSIS_ARCHIVE_CHANGED_EVENT, refreshArchive);
+      window.removeEventListener('storage', refreshArchive);
+    };
+  }, []);
 
   const normalizedSymbol = normalizeStockSymbol(symbol);
   const symbolIsValid = isValidStockSymbol(symbol);
