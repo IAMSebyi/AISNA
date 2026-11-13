@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     ALPHA_VANTAGE_API_KEY: str = "demo"
     NEWS_CACHE_TTL_SECONDS: int = 3600
     NEWS_CACHE_DIR: str = ".cache/news"
+    NEWS_DB_PATH: str | None = None
     NEWS_CACHE_ENABLED: bool = True
     OPENAI_API_KEY: str | None = None
     OPENAI_MODEL: str = "gpt-5.4-mini"
