@@ -51,7 +51,12 @@ def validate_optional_published_at(value: str) -> str:
 
     try:
         if "T" in normalized_value:
-            datetime.fromisoformat(normalized_value)
+            iso_value = (
+                f"{normalized_value[:-1]}+00:00"
+                if normalized_value.endswith("Z")
+                else normalized_value
+            )
+            datetime.fromisoformat(iso_value)
         else:
             date.fromisoformat(normalized_value)
     except ValueError as exc:
