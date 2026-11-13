@@ -16,6 +16,11 @@ class Settings(BaseSettings):
     NEWS_CACHE_DIR: str = ".cache/news"
     NEWS_DB_PATH: str | None = None
     NEWS_CACHE_ENABLED: bool = True
+    NEWS_SYNC_ENABLED: bool = False
+    NEWS_SYNC_INTERVAL_SECONDS: int = 3600
+    NEWS_SYNC_BATCH_SIZE: int = 5
+    NEWS_SYNC_BACKOFF_SECONDS: int = 7200
+    NEWS_SYNC_DEFAULT_WATCHLIST: str = "AAPL,MSFT,NVDA,GOOGL,AMZN,META,TSLA"
     OPENAI_API_KEY: str | None = None
     OPENAI_MODEL: str = "gpt-5.4-mini"
     OPENAI_REASONING_EFFORT: str = "low"
