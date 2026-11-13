@@ -1,4 +1,5 @@
 import logging
+import math
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
@@ -195,14 +196,7 @@ class NewsCollectorService:
             request = NewsImportanceRequest(
                 symbol=normalized_symbol,
                 articles=[
-                    ArticleImportanceInput(
-                        title=str(item.get("title") or "Untitled"),
-                        description=item.get("description"),
-                        content=item.get("content"),
-                        published_at=str(item.get("published_at") or ""),
-                        category=item.get("category"),
-                        relevance_score=item.get("relevance_score"),
-                    )
+                    _build_importance_input(item)
                     for item in new_articles
                 ],
             )
@@ -270,12 +264,14 @@ class NewsCollectorService:
     ) -> SyncCycleSummary:
         """Run one budget-bounded collection cycle plus cache pruning."""
         current_time = now if now is not None else time.time()
-        limit = batch_size if batch_size is not None else settings.NEWS_SYNC_BATCH_SIZE
+        raw_limit = batch_size if batch_size is not None else settings.NEWS_SYNC_BATCH_SIZE
+        limit = max(1, int(raw_limit))
 
         if symbols is not None:
-            target_symbols = [
-                s.strip().upper() for s in symbols if s and s.strip()
-            ][:limit]
+            deduped = list(
+                dict.fromkeys(s.strip().upper() for s in symbols if s and s.strip())
+            )
+            target_symbols = deduped[:limit]
         else:
             self.seed_watchlist()
             due = self.repository.list_due_symbols(now=current_time, limit=limit)
@@ -283,7 +279,11 @@ class NewsCollectorService:
 
         summary = SyncCycleSummary()
         for symbol in target_symbols:
-            outcome = await self.sync_symbol(symbol, now=current_time)
+            try:
+                outcome = await self.sync_symbol(symbol, now=current_time)
+            except Exception:
+                logger.exception("Unexpected error syncing %s", symbol)
+                outcome = SymbolSyncOutcome(symbol=symbol, status="error")
             summary.outcomes.append(outcome)
             summary.symbols_processed += 1
             summary.new_articles_inserted += outcome.new_articles_inserted
@@ -293,6 +293,37 @@ class NewsCollectorService:
         summary.pruned_archived = prune_counts["archived"]
         summary.pruned_deleted = prune_counts["deleted"]
         return summary
+
+
+def _build_importance_input(item: dict[str, Any]) -> ArticleImportanceInput:
+    """Sanitize and truncate provider fields to ArticleImportanceInput constraints."""
+    title = (str(item.get("title") or "").strip() or "Untitled")[:240]
+    raw_desc = item.get("description")
+    description = str(raw_desc)[:1200] if raw_desc is not None else None
+    raw_content = item.get("content")
+    content = str(raw_content)[:8000] if raw_content is not None else None
+    published_at = str(item.get("published_at") or "")[:40]
+    raw_cat = item.get("category")
+    category = str(raw_cat)[:120] if raw_cat is not None else None
+
+    raw_rel = item.get("relevance_score")
+    relevance_score: float | None = None
+    if raw_rel is not None:
+        try:
+            parsed = float(raw_rel)
+            if math.isfinite(parsed):
+                relevance_score = max(0.0, min(1.0, parsed))
+        except (TypeError, ValueError):
+            relevance_score = None
+
+    return ArticleImportanceInput(
+        title=title,
+        description=description,
+        content=content,
+        published_at=published_at,
+        category=category,
+        relevance_score=relevance_score,
+    )
 
 
 def get_news_collector() -> NewsCollectorService:

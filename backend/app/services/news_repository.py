@@ -1,5 +1,6 @@
 import hashlib
 import logging
+import math
 import os
 import sqlite3
 import time
@@ -14,6 +15,8 @@ logger = logging.getLogger(__name__)
 DEFAULT_IMPORTANCE_TIER = "tactical"
 DEFAULT_IMPORTANCE_SCORE = 0.5
 DEFAULT_HALF_LIFE_HOURS = 120.0
+_VALID_IMPORTANCE_TIERS = frozenset({"structural", "tactical", "ephemeral"})
+_SQLITE_IN_CHUNK_SIZE = 500
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS news_articles (
@@ -122,14 +125,18 @@ class NewsRepository:
         if not unique_hashes:
             return set()
 
-        placeholders = ", ".join("?" for _ in unique_hashes)
-        query = (
-            f"SELECT article_hash FROM news_articles "
-            f"WHERE symbol = ? AND article_hash IN ({placeholders})"
-        )
+        existing_hashes: set[str] = set()
         with self._connect() as conn:
-            rows = conn.execute(query, [normalized_symbol, *unique_hashes]).fetchall()
-        return {row["article_hash"] for row in rows}
+            for start in range(0, len(unique_hashes), _SQLITE_IN_CHUNK_SIZE):
+                chunk = unique_hashes[start : start + _SQLITE_IN_CHUNK_SIZE]
+                placeholders = ", ".join("?" for _ in chunk)
+                query = (
+                    f"SELECT article_hash FROM news_articles "
+                    f"WHERE symbol = ? AND article_hash IN ({placeholders})"
+                )
+                rows = conn.execute(query, [normalized_symbol, *chunk]).fetchall()
+                existing_hashes.update(row["article_hash"] for row in rows)
+        return existing_hashes
 
     def upsert_articles(
         self,
@@ -157,19 +164,16 @@ class NewsRepository:
                 article_hash = str(
                     item.get("article_hash") or compute_article_hash(item)
                 )
-                importance_tier = str(
+                raw_tier = str(
                     item.get("importance_tier") or DEFAULT_IMPORTANCE_TIER
+                ).strip().lower()
+                importance_tier = (
+                    raw_tier
+                    if raw_tier in _VALID_IMPORTANCE_TIERS
+                    else DEFAULT_IMPORTANCE_TIER
                 )
-                importance_score = float(
-                    item.get("importance_score")
-                    if item.get("importance_score") is not None
-                    else DEFAULT_IMPORTANCE_SCORE
-                )
-                half_life_hours = float(
-                    item.get("half_life_hours")
-                    if item.get("half_life_hours") is not None
-                    else DEFAULT_HALF_LIFE_HOURS
-                )
+                importance_score = _normalize_score(item.get("importance_score"))
+                half_life_hours = _normalize_half_life(item.get("half_life_hours"))
                 importance_reason = str(item.get("importance_reason") or "")
                 is_archived = 1 if item.get("is_archived") else 0
                 expires_at = item.get("expires_at")
@@ -289,14 +293,18 @@ class NewsRepository:
         if not unique_ids:
             return 0
 
-        placeholders = ", ".join("?" for _ in unique_ids)
-        query = (
-            f"UPDATE news_articles SET is_archived = 1, expires_at = ? "
-            f"WHERE id IN ({placeholders}) AND is_archived = 0"
-        )
+        archived_count = 0
         with self._connect() as conn:
-            cursor = conn.execute(query, [expires_at, *unique_ids])
-            return cursor.rowcount
+            for start in range(0, len(unique_ids), _SQLITE_IN_CHUNK_SIZE):
+                chunk = unique_ids[start : start + _SQLITE_IN_CHUNK_SIZE]
+                placeholders = ", ".join("?" for _ in chunk)
+                query = (
+                    f"UPDATE news_articles SET is_archived = 1, expires_at = ? "
+                    f"WHERE id IN ({placeholders}) AND is_archived = 0"
+                )
+                cursor = conn.execute(query, [expires_at, *chunk])
+                archived_count += cursor.rowcount
+        return archived_count
 
     def delete_expired_archived(self, *, now: float, symbol: str | None = None) -> int:
         """Permanently delete archived articles whose retention period has elapsed."""
@@ -462,3 +470,27 @@ class NewsRepository:
                 }
             )
         return article
+
+
+def _normalize_score(value: Any) -> float:
+    if value is None:
+        return DEFAULT_IMPORTANCE_SCORE
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return DEFAULT_IMPORTANCE_SCORE
+    if not math.isfinite(parsed):
+        return DEFAULT_IMPORTANCE_SCORE
+    return max(0.0, min(1.0, parsed))
+
+
+def _normalize_half_life(value: Any) -> float:
+    if value is None:
+        return DEFAULT_HALF_LIFE_HOURS
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return DEFAULT_HALF_LIFE_HOURS
+    if not math.isfinite(parsed) or parsed <= 0:
+        return DEFAULT_HALF_LIFE_HOURS
+    return parsed

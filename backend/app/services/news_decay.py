@@ -1,3 +1,4 @@
+import math
 import time
 from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
@@ -26,12 +27,20 @@ def compute_effective_weight(
     age_hours: float,
 ) -> float:
     """Compute exponential half-life decay weight: score * 0.5^(age / half_life)."""
-    if half_life_hours <= 0:
-        raise ValueError("half_life_hours must be positive.")
+    score = float(importance_score)
+    half_life = float(half_life_hours)
+    age = float(age_hours)
 
-    clamped_score = max(0.0, min(1.0, float(importance_score)))
-    non_negative_age = max(0.0, float(age_hours))
-    weight = clamped_score * (0.5 ** (non_negative_age / float(half_life_hours)))
+    if not math.isfinite(half_life) or half_life <= 0:
+        raise ValueError("half_life_hours must be finite and positive.")
+    if not math.isfinite(score):
+        raise ValueError("importance_score must be finite.")
+    if not math.isfinite(age):
+        raise ValueError("age_hours must be finite.")
+
+    clamped_score = max(0.0, min(1.0, score))
+    non_negative_age = max(0.0, age)
+    weight = clamped_score * (0.5 ** (non_negative_age / half_life))
     return round(weight, 6)
 
 
@@ -94,18 +103,27 @@ def compute_article_effective_weight(
     now: float | None = None,
 ) -> float:
     """Calculate effective_weight for an article dictionary."""
-    raw_score = article.get("importance_score")
-    importance_score = (
-        float(raw_score) if raw_score is not None else DEFAULT_IMPORTANCE_SCORE
+    importance_score = _safe_finite_float(
+        article.get("importance_score"), default=DEFAULT_IMPORTANCE_SCORE
     )
-    raw_half_life = article.get("half_life_hours")
+    raw_half_life = _safe_finite_float(
+        article.get("half_life_hours"), default=DEFAULT_HALF_LIFE_HOURS
+    )
     half_life_hours = (
-        float(raw_half_life)
-        if raw_half_life is not None and float(raw_half_life) > 0
-        else DEFAULT_HALF_LIFE_HOURS
+        raw_half_life if raw_half_life > 0 else DEFAULT_HALF_LIFE_HOURS
     )
     age_hours = compute_article_age_hours(article, now=now)
     return compute_effective_weight(importance_score, half_life_hours, age_hours)
+
+
+def _safe_finite_float(value: Any, *, default: float) -> float:
+    if value is None:
+        return default
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return default
+    return parsed if math.isfinite(parsed) else default
 
 
 def score_and_sort_articles(

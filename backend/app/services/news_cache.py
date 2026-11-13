@@ -125,7 +125,8 @@ def get(
         )
         _store[normalized_symbol] = {"fetched_at": fetched_at}
 
-    age = time.time() - fetched_at
+    ttl_now = now if now is not None else time.time()
+    age = max(0.0, ttl_now - fetched_at)
     is_stale = age >= settings.NEWS_CACHE_TTL_SECONDS
 
     active = score_and_sort_articles(articles, now=now)
