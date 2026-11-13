@@ -1,5 +1,9 @@
+from collections.abc import Mapping, Sequence
+from typing import Any
+
 from app.evaluation.schemas import (
     EvaluationReport,
+    ImportanceDecayEvaluationCase,
     RecommendationEvaluationCase,
     RiskProfileEvaluationCase,
     SentimentEvaluationCase,
@@ -154,6 +158,133 @@ def _summary_text(output: NewsSummaryResult) -> str:
             " ".join(output.risks),
         ]
     ).lower()
+
+
+def evaluate_importance_and_decay(
+    *,
+    classifications_by_title: Mapping[str, Mapping[str, Any]],
+    active_articles: Sequence[Mapping[str, Any]],
+    pruned_titles: Sequence[str],
+    skipped_irrelevant_titles: Sequence[str],
+    llm_call_count: int,
+    expected: ImportanceDecayEvaluationCase,
+    weighted_action: str | None = None,
+) -> EvaluationReport:
+    """Evaluate classification accuracy, time-decay lifecycle, LLM budget efficiency, and weighting."""
+    active_titles = [str(article.get("title", "")) for article in active_articles]
+    active_title_set = set(active_titles)
+    pruned_title_set = set(pruned_titles)
+    skipped_title_set = set(skipped_irrelevant_titles)
+
+    checks = [
+        _check(
+            llm_call_count == expected.expected_llm_call_count,
+            (
+                f"expected llm_call_count={expected.expected_llm_call_count}, "
+                f"got {llm_call_count}"
+            ),
+        ),
+        _check(
+            active_title_set == set(expected.expected_active_titles),
+            (
+                f"active titles match {expected.expected_active_titles} "
+                f"(got {active_titles})"
+            ),
+        ),
+        _check(
+            active_titles[: len(expected.expected_top_active_titles)]
+            == expected.expected_top_active_titles,
+            (
+                f"top ranked active order matches {expected.expected_top_active_titles} "
+                f"(got {active_titles})"
+            ),
+        ),
+        _check(
+            pruned_title_set == set(expected.expected_pruned_titles),
+            (
+                f"pruned titles match {expected.expected_pruned_titles} "
+                f"(got {sorted(pruned_title_set)})"
+            ),
+        ),
+        _check(
+            skipped_title_set == set(expected.expected_skipped_irrelevant_titles),
+            (
+                f"skipped irrelevant titles match {expected.expected_skipped_irrelevant_titles} "
+                f"(got {sorted(skipped_title_set)})"
+            ),
+        ),
+    ]
+
+    if expected.expected_weighted_action is not None:
+        checks.append(
+            _check(
+                weighted_action == expected.expected_weighted_action,
+                (
+                    f"weighted recommendation action matches "
+                    f"{expected.expected_weighted_action} (got {weighted_action})"
+                ),
+            )
+        )
+
+    for expectation in expected.article_expectations:
+        actual = classifications_by_title.get(expectation.title)
+        checks.append(
+            _check(
+                actual is not None,
+                f"classification exists for '{expectation.title}'",
+            )
+        )
+        if actual is None:
+            continue
+
+        tier = actual.get("importance_tier")
+        score = float(actual.get("importance_score", -1.0))
+        checks.append(
+            _check(
+                tier == expectation.expected_tier,
+                f"'{expectation.title}' tier == {expectation.expected_tier} (got {tier})",
+            )
+        )
+        checks.append(
+            _check(
+                expectation.min_score <= score <= expectation.max_score,
+                (
+                    f"'{expectation.title}' score {score} in "
+                    f"[{expectation.min_score}, {expectation.max_score}]"
+                ),
+            )
+        )
+        if expectation.expected_classified_by is not None:
+            classified_by = actual.get("classified_by")
+            checks.append(
+                _check(
+                    classified_by == expectation.expected_classified_by,
+                    (
+                        f"'{expectation.title}' classified_by == "
+                        f"{expectation.expected_classified_by} (got {classified_by})"
+                    ),
+                )
+            )
+        checks.append(
+            _check(
+                (expectation.title in active_title_set) == expectation.should_remain_active,
+                (
+                    f"'{expectation.title}' active == {expectation.should_remain_active} "
+                    f"(active={expectation.title in active_title_set})"
+                ),
+            )
+        )
+        checks.append(
+            _check(
+                (expectation.title in pruned_title_set) == expectation.should_be_pruned,
+                (
+                    f"'{expectation.title}' pruned == {expectation.should_be_pruned} "
+                    f"(pruned={expectation.title in pruned_title_set})"
+                ),
+            )
+        )
+
+    return _build_report(checks)
 
 
 def _word_count(text: str) -> int:

@@ -1,0 +1,616 @@
+[
+  {
+    "case": {
+      "id": "aapl_structural_earnings_vs_stale_intraday_noise",
+      "symbol": "AAPL",
+      "evaluation_now_iso": "2026-06-10T12:00:00Z",
+      "expected_top_active_titles": [
+        "Apple announces $110B share buyback and multi-year AI platform roadmap",
+        "Apple Q2 earnings beat estimates on record services revenue"
+      ],
+      "expected_active_titles": [
+        "Apple announces $110B share buyback and multi-year AI platform roadmap",
+        "Apple Q2 earnings beat estimates on record services revenue"
+      ],
+      "expected_pruned_titles": [
+        "Why Apple stock is trading flat today",
+        "Pre-market movers: Apple shares edge lower on light volume"
+      ],
+      "expected_skipped_irrelevant_titles": [],
+      "expected_llm_call_count": 1,
+      "expected_weighted_action": "Buy",
+      "article_expectations": [
+        {
+          "title": "Apple announces $110B share buyback and multi-year AI platform roadmap",
+          "expected_tier": "structural",
+          "expected_classified_by": "llm",
+          "min_score": 0.8,
+          "max_score": 1.0,
+          "should_remain_active": true,
+          "should_be_pruned": false
+        },
+        {
+          "title": "Apple Q2 earnings beat estimates on record services revenue",
+          "expected_tier": "structural",
+          "expected_classified_by": "llm",
+          "min_score": 0.8,
+          "max_score": 1.0,
+          "should_remain_active": true,
+          "should_be_pruned": false
+        },
+        {
+          "title": "Why Apple stock is trading flat today",
+          "expected_tier": "ephemeral",
+          "expected_classified_by": "heuristic",
+          "min_score": 0.1,
+          "max_score": 0.35,
+          "should_remain_active": false,
+          "should_be_pruned": true
+        },
+        {
+          "title": "Pre-market movers: Apple shares edge lower on light volume",
+          "expected_tier": "ephemeral",
+          "expected_classified_by": "heuristic",
+          "min_score": 0.1,
+          "max_score": 0.35,
+          "should_remain_active": false,
+          "should_be_pruned": true
+        }
+      ]
+    },
+    "llm_mode": "ok",
+    "articles": [
+      {
+        "title": "Apple Q2 earnings beat estimates on record services revenue",
+        "source": "Reuters",
+        "url": "https://example.com/aapl-q2-earnings",
+        "published_at": "2026-05-31T12:00:00Z",
+        "description": "Apple quarterly revenue and services margin beat Wall Street expectations.",
+        "content": "Apple reported record services revenue and expanding gross margins for Q2.",
+        "category": "Earnings",
+        "relevance_score": 0.94,
+        "sentiment": "Bullish",
+        "sentiment_score": 0.45
+      },
+      {
+        "title": "Apple announces $110B share buyback and multi-year AI platform roadmap",
+        "source": "Bloomberg",
+        "url": "https://example.com/aapl-buyback-ai",
+        "published_at": "2026-06-05T12:00:00Z",
+        "description": "Apple authorized a $110B repurchase plan and detailed on-device AI architecture.",
+        "content": "Apple outlined a multi-year Silicon and AI roadmap alongside capital returns.",
+        "category": "Corporate Strategy",
+        "relevance_score": 0.96,
+        "sentiment": "Bullish",
+        "sentiment_score": 0.52
+      },
+      {
+        "title": "Why Apple stock is trading flat today",
+        "source": "MarketWatch",
+        "url": "https://example.com/aapl-flat-noise",
+        "published_at": "2026-06-08T12:00:00Z",
+        "description": "Apple shares moved slightly in midday trading.",
+        "content": "Traders paused ahead of macro data while Apple drifted lower.",
+        "category": "Intraday",
+        "relevance_score": 0.80,
+        "sentiment": "Bearish",
+        "sentiment_score": -0.22
+      },
+      {
+        "title": "Pre-market movers: Apple shares edge lower on light volume",
+        "source": "Yahoo Finance",
+        "url": "https://example.com/aapl-premarket-noise",
+        "published_at": "2026-06-09T12:00:00Z",
+        "description": "Apple ticked down 0.4% before the opening bell.",
+        "content": "Pre-market volume remained thin across mega-cap tech stocks including Apple.",
+        "category": "Market Movers",
+        "relevance_score": 0.78,
+        "sentiment": "Somewhat-Bearish",
+        "sentiment_score": -0.18
+      }
+    ],
+    "mock_llm_classifications": {
+      "Apple Q2 earnings beat estimates on record services revenue": {
+        "importance_tier": "structural",
+        "importance_score": 0.9,
+        "reason": "Quarterly earnings and margin performance reshape fundamental valuation."
+      },
+      "Apple announces $110B share buyback and multi-year AI platform roadmap": {
+        "importance_tier": "structural",
+        "importance_score": 0.85,
+        "reason": "Multi-year capital allocation and platform strategy create lasting impact."
+      }
+    },
+    "sentiment_probe": {
+      "overall_sentiment_active": "positive",
+      "overall_sentiment_all": "neutral",
+      "confidence": 0.82,
+      "sentiment_by_title": {
+        "Apple announces $110B share buyback and multi-year AI platform roadmap": "positive",
+        "Apple Q2 earnings beat estimates on record services revenue": "positive",
+        "Why Apple stock is trading flat today": "negative",
+        "Pre-market movers: Apple shares edge lower on light volume": "negative"
+      }
+    }
+  },
+  {
+    "case": {
+      "id": "msft_regulatory_shock_outweighs_recent_tactical_and_noise",
+      "symbol": "MSFT",
+      "evaluation_now_iso": "2026-06-10T12:00:00Z",
+      "expected_top_active_titles": [
+        "FTC widens Microsoft cloud licensing antitrust investigation",
+        "Microsoft expands regional cloud partner program in Europe"
+      ],
+      "expected_active_titles": [
+        "FTC widens Microsoft cloud licensing antitrust investigation",
+        "Microsoft expands regional cloud partner program in Europe"
+      ],
+      "expected_pruned_titles": [
+        "Why Microsoft stock jumped 2% in pre-market trading",
+        "Daily recap: Microsoft closes slightly higher"
+      ],
+      "expected_skipped_irrelevant_titles": [],
+      "expected_llm_call_count": 1,
+      "expected_weighted_action": "Sell",
+      "article_expectations": [
+        {
+          "title": "FTC widens Microsoft cloud licensing antitrust investigation",
+          "expected_tier": "structural",
+          "expected_classified_by": "llm",
+          "min_score": 0.85,
+          "max_score": 1.0,
+          "should_remain_active": true,
+          "should_be_pruned": false
+        },
+        {
+          "title": "Microsoft expands regional cloud partner program in Europe",
+          "expected_tier": "tactical",
+          "expected_classified_by": "llm",
+          "min_score": 0.5,
+          "max_score": 0.75,
+          "should_remain_active": true,
+          "should_be_pruned": false
+        },
+        {
+          "title": "Why Microsoft stock jumped 2% in pre-market trading",
+          "expected_tier": "ephemeral",
+          "expected_classified_by": "heuristic",
+          "min_score": 0.1,
+          "max_score": 0.35,
+          "should_remain_active": false,
+          "should_be_pruned": true
+        },
+        {
+          "title": "Daily recap: Microsoft closes slightly higher",
+          "expected_tier": "ephemeral",
+          "expected_classified_by": "heuristic",
+          "min_score": 0.1,
+          "max_score": 0.35,
+          "should_remain_active": false,
+          "should_be_pruned": true
+        }
+      ]
+    },
+    "llm_mode": "ok",
+    "articles": [
+      {
+        "title": "FTC widens Microsoft cloud licensing antitrust investigation",
+        "source": "Financial Times",
+        "url": "https://example.com/msft-ftc-antitrust",
+        "published_at": "2026-05-27T12:00:00Z",
+        "description": "Regulators escalated an antitrust inquiry into Microsoft Azure licensing terms.",
+        "content": "The FTC issued broader subpoenas examining Microsoft cloud bundling contracts.",
+        "category": "Regulation",
+        "relevance_score": 0.93,
+        "sentiment": "Bearish",
+        "sentiment_score": -0.48
+      },
+      {
+        "title": "Microsoft expands regional cloud partner program in Europe",
+        "source": "Reuters",
+        "url": "https://example.com/msft-eu-partner",
+        "published_at": "2026-06-04T12:00:00Z",
+        "description": "Microsoft added several regional managed-service partners in Europe.",
+        "content": "The partner expansion targets mid-market enterprise cloud onboarding.",
+        "category": "Partnerships",
+        "relevance_score": 0.85,
+        "sentiment": "Somewhat-Bullish",
+        "sentiment_score": 0.22
+      },
+      {
+        "title": "Why Microsoft stock jumped 2% in pre-market trading",
+        "source": "Benzinga",
+        "url": "https://example.com/msft-premarket-jump",
+        "published_at": "2026-06-09T12:00:00Z",
+        "description": "Microsoft shares rose early alongside software futures.",
+        "content": "Intraday momentum lifted Microsoft shares before the open.",
+        "category": "Market Movers",
+        "relevance_score": 0.72,
+        "sentiment": "Bullish",
+        "sentiment_score": 0.31
+      },
+      {
+        "title": "Daily recap: Microsoft closes slightly higher",
+        "source": "Yahoo Finance",
+        "url": "https://example.com/msft-daily-recap",
+        "published_at": "2026-06-08T12:00:00Z",
+        "description": "Microsoft ended Monday with modest gains.",
+        "content": "A quiet trading session ended with Microsoft up 0.3%.",
+        "category": "Recap",
+        "relevance_score": 0.70,
+        "sentiment": "Somewhat-Bullish",
+        "sentiment_score": 0.14
+      }
+    ],
+    "mock_llm_classifications": {
+      "FTC widens Microsoft cloud licensing antitrust investigation": {
+        "importance_tier": "structural",
+        "importance_score": 0.92,
+        "reason": "Escalated regulatory action poses durable revenue and margin risk."
+      },
+      "Microsoft expands regional cloud partner program in Europe": {
+        "importance_tier": "tactical",
+        "importance_score": 0.65,
+        "reason": "Incremental channel expansion has moderate medium-term impact."
+      }
+    },
+    "sentiment_probe": {
+      "overall_sentiment_active": "negative",
+      "overall_sentiment_all": "positive",
+      "confidence": 0.78,
+      "sentiment_by_title": {
+        "FTC widens Microsoft cloud licensing antitrust investigation": "negative",
+        "Microsoft expands regional cloud partner program in Europe": "positive",
+        "Why Microsoft stock jumped 2% in pre-market trading": "positive",
+        "Daily recap: Microsoft closes slightly higher": "positive"
+      }
+    }
+  },
+  {
+    "case": {
+      "id": "nvda_pure_ephemeral_batch_zero_llm_calls",
+      "symbol": "NVDA",
+      "evaluation_now_iso": "2026-06-10T12:00:00Z",
+      "expected_top_active_titles": [
+        "Why Nvidia stock surged 3% today"
+      ],
+      "expected_active_titles": [
+        "Why Nvidia stock surged 3% today"
+      ],
+      "expected_pruned_titles": [
+        "After-hours movers: Nvidia dips following sector rotation",
+        "Market wrap: Nvidia paces chip stocks making the biggest moves"
+      ],
+      "expected_skipped_irrelevant_titles": [],
+      "expected_llm_call_count": 0,
+      "expected_weighted_action": null,
+      "article_expectations": [
+        {
+          "title": "Why Nvidia stock surged 3% today",
+          "expected_tier": "ephemeral",
+          "expected_classified_by": "heuristic",
+          "min_score": 0.2,
+          "max_score": 0.3,
+          "should_remain_active": true,
+          "should_be_pruned": false
+        },
+        {
+          "title": "After-hours movers: Nvidia dips following sector rotation",
+          "expected_tier": "ephemeral",
+          "expected_classified_by": "heuristic",
+          "min_score": 0.2,
+          "max_score": 0.3,
+          "should_remain_active": false,
+          "should_be_pruned": true
+        },
+        {
+          "title": "Market wrap: Nvidia paces chip stocks making the biggest moves",
+          "expected_tier": "ephemeral",
+          "expected_classified_by": "heuristic",
+          "min_score": 0.2,
+          "max_score": 0.3,
+          "should_remain_active": false,
+          "should_be_pruned": true
+        }
+      ]
+    },
+    "llm_mode": "ok",
+    "articles": [
+      {
+        "title": "Why Nvidia stock surged 3% today",
+        "source": "CNBC",
+        "url": "https://example.com/nvda-today-surge",
+        "published_at": "2026-06-10T10:00:00Z",
+        "description": "Nvidia shares climbed 3% in morning trading.",
+        "content": "Short-term momentum boosted Nvidia shares in early session trading.",
+        "category": "Intraday",
+        "relevance_score": 0.84
+      },
+      {
+        "title": "After-hours movers: Nvidia dips following sector rotation",
+        "source": "MarketWatch",
+        "url": "https://example.com/nvda-after-hours",
+        "published_at": "2026-06-09T12:00:00Z",
+        "description": "Nvidia slipped slightly in extended trading.",
+        "content": "After-hours flows moved several semiconductor tickers lower.",
+        "category": "Market Movers",
+        "relevance_score": 0.79
+      },
+      {
+        "title": "Market wrap: Nvidia paces chip stocks making the biggest moves",
+        "source": "Yahoo Finance",
+        "url": "https://example.com/nvda-market-wrap",
+        "published_at": "2026-06-08T12:00:00Z",
+        "description": "Broad chip index volatility dominated Monday's closing wrap.",
+        "content": "Nvidia moved alongside peers during Monday's session wrap.",
+        "category": "Wrap",
+        "relevance_score": 0.75
+      }
+    ],
+    "mock_llm_classifications": {}
+  },
+  {
+    "case": {
+      "id": "tsla_irrelevant_filtered_and_llm_unavailable_fallback",
+      "symbol": "TSLA",
+      "evaluation_now_iso": "2026-06-10T12:00:00Z",
+      "expected_top_active_titles": [
+        "Tesla opens new Megapack manufacturing line in Texas"
+      ],
+      "expected_active_titles": [
+        "Tesla opens new Megapack manufacturing line in Texas"
+      ],
+      "expected_pruned_titles": [
+        "Tesla updates European Supercharger pricing tier"
+      ],
+      "expected_skipped_irrelevant_titles": [
+        "Ford recalls F-150 trucks over software glitch"
+      ],
+      "expected_llm_call_count": 0,
+      "expected_weighted_action": null,
+      "article_expectations": [
+        {
+          "title": "Tesla opens new Megapack manufacturing line in Texas",
+          "expected_tier": "tactical",
+          "expected_classified_by": "fallback",
+          "min_score": 0.45,
+          "max_score": 0.55,
+          "should_remain_active": true,
+          "should_be_pruned": false
+        },
+        {
+          "title": "Tesla updates European Supercharger pricing tier",
+          "expected_tier": "tactical",
+          "expected_classified_by": "fallback",
+          "min_score": 0.45,
+          "max_score": 0.55,
+          "should_remain_active": false,
+          "should_be_pruned": true
+        }
+      ]
+    },
+    "llm_mode": "unavailable",
+    "articles": [
+      {
+        "title": "Tesla opens new Megapack manufacturing line in Texas",
+        "source": "Reuters",
+        "url": "https://example.com/tsla-megapack-tx",
+        "published_at": "2026-06-10T00:00:00Z",
+        "description": "Tesla added battery storage production capacity in Texas.",
+        "content": "Tesla energized a new Megapack assembly line in Houston.",
+        "category": "Operations",
+        "relevance_score": 0.90
+      },
+      {
+        "title": "Tesla updates European Supercharger pricing tier",
+        "source": "Electrek",
+        "url": "https://example.com/tsla-supercharger-eu",
+        "published_at": "2026-05-31T12:00:00Z",
+        "description": "Tesla adjusted off-peak Supercharger tariffs across Europe.",
+        "content": "Drivers in several European countries saw updated off-peak charging rates.",
+        "category": "Operations",
+        "relevance_score": 0.82
+      },
+      {
+        "title": "Ford recalls F-150 trucks over software glitch",
+        "source": "AP",
+        "url": "https://example.com/ford-recall",
+        "published_at": "2026-06-10T11:00:00Z",
+        "description": "Ford issued an over-the-air update for pickup trucks.",
+        "content": "No other automakers were mentioned in the regulatory notice.",
+        "category": "Autos",
+        "relevance_score": 0.01
+      }
+    ],
+    "mock_llm_classifications": {}
+  },
+  {
+    "case": {
+      "id": "amzn_fresh_tactical_outranks_month_old_structural",
+      "symbol": "AMZN",
+      "evaluation_now_iso": "2026-06-10T12:00:00Z",
+      "expected_top_active_titles": [
+        "Amazon Web Services secures multi-billion healthcare cloud contract",
+        "Amazon completes long-term autonomous logistics overhaul"
+      ],
+      "expected_active_titles": [
+        "Amazon Web Services secures multi-billion healthcare cloud contract",
+        "Amazon completes long-term autonomous logistics overhaul"
+      ],
+      "expected_pruned_titles": [
+        "Amazon partners with regional grocer for 2-hour delivery"
+      ],
+      "expected_skipped_irrelevant_titles": [],
+      "expected_llm_call_count": 1,
+      "expected_weighted_action": null,
+      "article_expectations": [
+        {
+          "title": "Amazon Web Services secures multi-billion healthcare cloud contract",
+          "expected_tier": "tactical",
+          "expected_classified_by": "llm",
+          "min_score": 0.65,
+          "max_score": 0.8,
+          "should_remain_active": true,
+          "should_be_pruned": false
+        },
+        {
+          "title": "Amazon completes long-term autonomous logistics overhaul",
+          "expected_tier": "structural",
+          "expected_classified_by": "llm",
+          "min_score": 0.75,
+          "max_score": 0.9,
+          "should_remain_active": true,
+          "should_be_pruned": false
+        },
+        {
+          "title": "Amazon partners with regional grocer for 2-hour delivery",
+          "expected_tier": "tactical",
+          "expected_classified_by": "llm",
+          "min_score": 0.45,
+          "max_score": 0.65,
+          "should_remain_active": false,
+          "should_be_pruned": true
+        }
+      ]
+    },
+    "llm_mode": "ok",
+    "articles": [
+      {
+        "title": "Amazon Web Services secures multi-billion healthcare cloud contract",
+        "source": "Bloomberg",
+        "url": "https://example.com/amzn-aws-health",
+        "published_at": "2026-06-10T11:00:00Z",
+        "description": "Amazon AWS signed a five-year enterprise cloud agreement with a hospital network.",
+        "content": "The AWS deal covers clinical workloads and analytics infrastructure.",
+        "category": "Contracts",
+        "relevance_score": 0.91
+      },
+      {
+        "title": "Amazon completes long-term autonomous logistics overhaul",
+        "source": "Reuters",
+        "url": "https://example.com/amzn-logistics-overhaul",
+        "published_at": "2026-05-11T12:00:00Z",
+        "description": "Amazon finalized automated robotics deployment across fulfillment centers.",
+        "content": "Management expects durable unit-cost improvements from warehouse automation.",
+        "category": "Operations",
+        "relevance_score": 0.88
+      },
+      {
+        "title": "Amazon partners with regional grocer for 2-hour delivery",
+        "source": "CNBC",
+        "url": "https://example.com/amzn-grocer-pilot",
+        "published_at": "2026-05-16T12:00:00Z",
+        "description": "Amazon launched a limited regional grocery delivery pilot.",
+        "content": "The pilot covers 12 metropolitan zip codes.",
+        "category": "Retail",
+        "relevance_score": 0.81
+      }
+    ],
+    "mock_llm_classifications": {
+      "Amazon Web Services secures multi-billion healthcare cloud contract": {
+        "importance_tier": "tactical",
+        "importance_score": 0.72,
+        "reason": "Significant commercial contract win with medium-term revenue visibility."
+      },
+      "Amazon completes long-term autonomous logistics overhaul": {
+        "importance_tier": "structural",
+        "importance_score": 0.8,
+        "reason": "Multi-year fulfillment automation permanently lowers operating cost structure."
+      },
+      "Amazon partners with regional grocer for 2-hour delivery": {
+        "importance_tier": "tactical",
+        "importance_score": 0.55,
+        "reason": "Small regional delivery partnership has localized medium-term impact."
+      }
+    }
+  },
+  {
+    "case": {
+      "id": "meta_hysteresis_buffer_between_active_and_prune",
+      "symbol": "META",
+      "evaluation_now_iso": "2026-06-10T12:00:00Z",
+      "expected_top_active_titles": [
+        "Meta unveils next-gen custom AI inference chip roadmap"
+      ],
+      "expected_active_titles": [
+        "Meta unveils next-gen custom AI inference chip roadmap"
+      ],
+      "expected_pruned_titles": [
+        "Meta stock market today: shares unchanged at closing bell"
+      ],
+      "expected_skipped_irrelevant_titles": [],
+      "expected_llm_call_count": 1,
+      "expected_weighted_action": null,
+      "article_expectations": [
+        {
+          "title": "Meta unveils next-gen custom AI inference chip roadmap",
+          "expected_tier": "structural",
+          "expected_classified_by": "llm",
+          "min_score": 0.8,
+          "max_score": 0.95,
+          "should_remain_active": true,
+          "should_be_pruned": false
+        },
+        {
+          "title": "Why Meta shares moved slightly in quiet session",
+          "expected_tier": "ephemeral",
+          "expected_classified_by": "heuristic",
+          "min_score": 0.2,
+          "max_score": 0.3,
+          "should_remain_active": false,
+          "should_be_pruned": false
+        },
+        {
+          "title": "Meta stock market today: shares unchanged at closing bell",
+          "expected_tier": "ephemeral",
+          "expected_classified_by": "heuristic",
+          "min_score": 0.2,
+          "max_score": 0.3,
+          "should_remain_active": false,
+          "should_be_pruned": true
+        }
+      ]
+    },
+    "llm_mode": "ok",
+    "articles": [
+      {
+        "title": "Meta unveils next-gen custom AI inference chip roadmap",
+        "source": "Reuters",
+        "url": "https://example.com/meta-ai-chip-roadmap",
+        "published_at": "2026-06-09T12:00:00Z",
+        "description": "Meta detailed custom silicon architecture aimed at lowering data center capex.",
+        "content": "Meta Platforms unveiled its multi-year MTIA inference chip roadmap.",
+        "category": "Technology",
+        "relevance_score": 0.92
+      },
+      {
+        "title": "Why Meta shares moved slightly in quiet session",
+        "source": "Benzinga",
+        "url": "https://example.com/meta-gray-zone",
+        "published_at": "2026-06-10T03:00:00Z",
+        "description": "Meta shares drifted slightly ahead of midweek macro data.",
+        "content": "Quiet session flows pushed Meta 0.2% lower.",
+        "category": "Intraday",
+        "relevance_score": 0.78
+      },
+      {
+        "title": "Meta stock market today: shares unchanged at closing bell",
+        "source": "MarketWatch",
+        "url": "https://example.com/meta-closing-bell",
+        "published_at": "2026-06-09T12:00:00Z",
+        "description": "Meta ended flat at the closing bell.",
+        "content": "Broad social media shares finished mixed on light volume.",
+        "category": "Recap",
+        "relevance_score": 0.76
+      }
+    ],
+    "mock_llm_classifications": {
+      "Meta unveils next-gen custom AI inference chip roadmap": {
+        "importance_tier": "structural",
+        "importance_score": 0.88,
+        "reason": "Custom AI silicon roadmap materially impacts multi-year infrastructure capex."
+      }
+    }
+  }
+]

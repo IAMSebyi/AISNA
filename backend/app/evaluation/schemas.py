@@ -1,6 +1,7 @@
 
 from pydantic import BaseModel, Field
 
+from app.schemas.news_importance import ClassificationSource, ImportanceTier
 from app.schemas.news_sentiment import SentimentLabel
 from app.schemas.recommendation import RecommendationLabel
 
@@ -40,3 +41,26 @@ class RiskProfileEvaluationCase(BaseModel):
     forbidden_focus_keywords: list[str] = Field(default_factory=list)
     min_risks_listed: int = Field(default=0, ge=0)
     min_key_points: int = Field(default=1, ge=1)
+
+
+class ImportanceDecayArticleExpectation(BaseModel):
+    title: str
+    expected_tier: ImportanceTier
+    expected_classified_by: ClassificationSource | None = None
+    min_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    max_score: float = Field(default=1.0, ge=0.0, le=1.0)
+    should_remain_active: bool
+    should_be_pruned: bool
+
+
+class ImportanceDecayEvaluationCase(BaseModel):
+    id: str
+    symbol: str
+    evaluation_now_iso: str
+    expected_top_active_titles: list[str] = Field(default_factory=list)
+    expected_active_titles: list[str] = Field(default_factory=list)
+    expected_pruned_titles: list[str] = Field(default_factory=list)
+    expected_skipped_irrelevant_titles: list[str] = Field(default_factory=list)
+    expected_llm_call_count: int = Field(..., ge=0)
+    expected_weighted_action: RecommendationLabel | None = None
+    article_expectations: list[ImportanceDecayArticleExpectation] = Field(default_factory=list)
