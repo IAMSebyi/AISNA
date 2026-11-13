@@ -1,6 +1,6 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class NewsArticle(BaseModel):
@@ -25,7 +25,9 @@ class StockQuote(BaseModel):
     change_percent: float
     signal: str
     sentiment_score: int
-    last_updated: datetime = datetime.now()
+    last_updated: datetime = Field(
+        default_factory=lambda: datetime.now(timezone(timedelta(0)))
+    )
 
 class MarketSnapshot(BaseModel):
     symbol: str

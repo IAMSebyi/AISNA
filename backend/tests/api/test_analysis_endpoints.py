@@ -208,6 +208,7 @@ def test_legacy_analysis_endpoints_are_removed():
 
     assert client.post("/api/v1/analysis/news-summary", json=payload).status_code == 404
     assert client.post("/api/v1/analysis/news-sentiment", json=payload).status_code == 404
+    assert client.get("/api/v1/analysis/sentiment/AAPL").status_code == 404
 
 
 def test_news_report_endpoint_accepts_valid_risk_profiles(monkeypatch):

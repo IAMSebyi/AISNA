@@ -1,6 +1,7 @@
 import logging
-import random
+import math
 import re
+from datetime import datetime, timedelta, timezone
 
 import yfinance as yf
 from fastapi import APIRouter, HTTPException, Query
@@ -65,21 +66,67 @@ def get_market_snapshot(symbols: str = "AAPL,MSFT,NVDA,GOOGL,AMZN,META,TSLA"):
 
 @router.get("/{symbol}", response_model=StockQuote)
 def get_stock_quote(symbol: str):
-    symbol = symbol.upper()
-    # Mock data
-    base_prices = {"AAPL": 189.43, "TSLA": 240.50, "MSFT": 370.20, "GOOGL": 140.10}
-    base_price = base_prices.get(symbol, 150.0)
-    
-    current_price = base_price + random.uniform(-5, 5)
-    return {
-        "symbol": symbol,
-        "name": f"{symbol} Inc.",
-        "price": round(current_price, 2),
-        "change": round(current_price - base_price, 2),
-        "change_percent": round(((current_price - base_price) / base_price) * 100, 2),
-        "signal": "BUY" if current_price > base_price else "HOLD",
-        "sentiment_score": random.randint(60, 95)
-    }
+    symbol = _normalize_symbol(symbol)
+
+    try:
+        ticker = yf.Ticker(symbol)
+        info = ticker.fast_info
+        raw_last_price = getattr(info, "last_price", None)
+        if (
+            raw_last_price is None
+            or not math.isfinite(float(raw_last_price))
+            or float(raw_last_price) <= 0
+        ):
+            raise HTTPException(
+                status_code=404,
+                detail=f"No quote data found for symbol '{symbol}'.",
+            )
+
+        last_price = float(raw_last_price)
+        raw_prev_close = getattr(info, "previous_close", None)
+        if (
+            raw_prev_close is not None
+            and math.isfinite(float(raw_prev_close))
+            and float(raw_prev_close) > 0
+        ):
+            prev_close = float(raw_prev_close)
+            change = last_price - prev_close
+            change_percent = (change / prev_close) * 100
+        else:
+            change = 0.0
+            change_percent = 0.0
+
+        return {
+            "symbol": symbol,
+            "name": symbol,
+            "price": round(last_price, 2),
+            "change": round(change, 2),
+            "change_percent": round(change_percent, 2),
+            "signal": _derive_quote_signal(change_percent),
+            "sentiment_score": _derive_quote_sentiment_score(change_percent),
+            "last_updated": datetime.now(timezone(timedelta(0))),
+        }
+    except HTTPException:
+        raise
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as e:
+        logger.error("Error fetching stock quote for %s: %s", symbol, e)
+        raise HTTPException(
+            status_code=502,
+            detail=f"Could not fetch stock quote: {e!s}",
+        ) from e
+
+
+def _derive_quote_signal(change_percent: float) -> str:
+    if change_percent > 1.0:
+        return "BUY"
+    if change_percent < -1.0:
+        return "SELL"
+    return "HOLD"
+
+
+def _derive_quote_sentiment_score(change_percent: float) -> int:
+    score = round(50 + change_percent * 5)
+    return max(0, min(100, score))
 
 @router.get("/{symbol}/history", response_model=StockHistory)
 def get_stock_history(symbol: str, period: str = "1mo"):
