@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.api import api_router
 from app.core.config import settings
+from app.db.database import init_database
 from app.services.news_collector import get_news_collector
 
 logger = logging.getLogger(__name__)
@@ -35,6 +36,7 @@ async def _news_sync_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    init_database()
     task: asyncio.Task[None] | None = None
     if settings.NEWS_SYNC_ENABLED:
         task = asyncio.create_task(_news_sync_loop())

@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from app.core.config import settings
+from app.db.database import resolve_database_path, sqlite_connection
 
 logger = logging.getLogger(__name__)
 
@@ -18,47 +19,6 @@ DEFAULT_HALF_LIFE_HOURS = 120.0
 _VALID_IMPORTANCE_TIERS = frozenset({"structural", "tactical", "ephemeral"})
 _SQLITE_IN_CHUNK_SIZE = 500
 
-_SCHEMA_SQL = """
-CREATE TABLE IF NOT EXISTS news_articles (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    symbol TEXT NOT NULL,
-    article_hash TEXT NOT NULL,
-    title TEXT NOT NULL,
-    source TEXT NOT NULL DEFAULT '',
-    url TEXT NOT NULL DEFAULT '',
-    published_at TEXT NOT NULL DEFAULT '',
-    time_raw TEXT NOT NULL DEFAULT '',
-    fetched_at REAL NOT NULL,
-    description TEXT,
-    content TEXT,
-    category TEXT,
-    provider_sentiment_label TEXT,
-    provider_sentiment_score REAL,
-    provider_relevance_score REAL,
-    overall_sentiment TEXT,
-    importance_tier TEXT NOT NULL DEFAULT 'tactical'
-        CHECK (importance_tier IN ('structural', 'tactical', 'ephemeral')),
-    importance_score REAL NOT NULL DEFAULT 0.5,
-    half_life_hours REAL NOT NULL DEFAULT 120.0,
-    importance_reason TEXT NOT NULL DEFAULT '',
-    is_archived INTEGER NOT NULL DEFAULT 0,
-    expires_at REAL,
-    UNIQUE(symbol, article_hash)
-);
-
-CREATE INDEX IF NOT EXISTS idx_news_articles_symbol_active
-    ON news_articles (symbol, is_archived, published_at DESC, fetched_at DESC);
-
-CREATE TABLE IF NOT EXISTS news_sync_state (
-    symbol TEXT PRIMARY KEY,
-    is_watched INTEGER NOT NULL DEFAULT 0,
-    priority INTEGER NOT NULL DEFAULT 0,
-    last_fetched_at REAL,
-    next_fetch_at REAL,
-    last_status TEXT NOT NULL DEFAULT 'pending'
-);
-"""
-
 
 def resolve_news_db_path(db_path: str | None = None) -> str:
     """Resolve the active SQLite database path from explicit argument or settings."""
@@ -66,7 +26,9 @@ def resolve_news_db_path(db_path: str | None = None) -> str:
         return db_path
     if settings.NEWS_DB_PATH:
         return settings.NEWS_DB_PATH
-    return os.path.join(settings.NEWS_CACHE_DIR, "news.db")
+    if settings.NEWS_CACHE_DIR and settings.NEWS_CACHE_DIR != ".cache/news":
+        return os.path.join(settings.NEWS_CACHE_DIR, "news.db")
+    return resolve_database_path()
 
 
 def compute_article_hash(article: dict[str, Any]) -> str:
@@ -86,7 +48,6 @@ class NewsRepository:
 
     def __init__(self, db_path: str | None = None):
         self._explicit_db_path = db_path
-        self._initialized_paths: set[str] = set()
 
     @property
     def db_path(self) -> str:
@@ -94,24 +55,8 @@ class NewsRepository:
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
-        path = self.db_path
-        parent = os.path.dirname(path)
-        if parent:
-            os.makedirs(parent, exist_ok=True)
-        conn = sqlite3.connect(path, timeout=10.0)
-        conn.row_factory = sqlite3.Row
-        try:
-            if path not in self._initialized_paths:
-                conn.execute("PRAGMA journal_mode=WAL;")
-                conn.executescript(_SCHEMA_SQL)
-                self._initialized_paths.add(path)
+        with sqlite_connection(self.db_path) as conn:
             yield conn
-            conn.commit()
-        except sqlite3.Error:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
 
     def ensure_schema(self) -> None:
         """Initialize SQLite tables and indexes if they do not exist."""
