@@ -50,6 +50,9 @@ class NewsReportAgent(BaseAgent[NewsReportRequest, NewsReportAgentResult]):
                 "provider_sentiment_score": article.sentiment_score,
                 "provider_relevance_score": article.relevance_score,
                 "category": article.category,
+                "effective_weight": article.effective_weight,
+                "importance_tier": article.importance_tier,
+                "importance_score": article.importance_score,
             }
             for index, article in enumerate(relevant_articles, start=1)
         ]
@@ -96,6 +99,8 @@ class NewsReportAgent(BaseAgent[NewsReportRequest, NewsReportAgentResult]):
             "positive_count, negative_count, and neutral_count must match article_sentiments; "
             "set source_count to the number of relevant articles in Articles JSON; confidence values must be between 0 and 1; "
             "use neutral when evidence is mixed, weak, mostly factual, or the article is not clearly directional. "
+            "When effective_weight or importance_tier is provided, prioritize higher-weight structural news over "
+            "low-weight ephemeral intraday noise when forming summary, key_drivers, and overall_sentiment. "
             "Do not invent facts, financial metrics, prices, URLs, or investment advice."
             f"{risk_focus_instructions}"
         )
@@ -121,6 +126,18 @@ class NewsReportAgent(BaseAgent[NewsReportRequest, NewsReportAgentResult]):
         self._validate_report(report, source_count=len(relevant_articles))
 
         return report
+
+    def extract_article_weights(self, agent_input: NewsReportRequest) -> dict[int, float]:
+        """Return 1-based article weights for relevant articles when importance metadata is supplied."""
+        symbol = agent_input.symbol.upper()
+        relevant_articles = self._filter_relevant_articles(symbol, agent_input.articles)
+        weights: dict[int, float] = {}
+        for index, article in enumerate(relevant_articles, start=1):
+            if article.effective_weight is not None:
+                weights[index] = float(article.effective_weight)
+            elif article.importance_score is not None:
+                weights[index] = float(article.importance_score)
+        return weights
 
     def _filter_relevant_articles(
         self,

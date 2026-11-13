@@ -1,5 +1,6 @@
 import re
 from datetime import date, datetime
+from typing import Literal
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -85,6 +86,9 @@ class NewsArticleForSummary(BaseModel):
     category: str | None = Field(default=None, max_length=120)
     relevance_score: float | None = Field(default=None, ge=0.0, le=1.0)
     sentiment_score: float | None = Field(default=None, ge=-1.0, le=1.0)
+    effective_weight: float | None = Field(default=None, ge=0.0, le=1.0)
+    importance_tier: Literal["structural", "tactical", "ephemeral"] | None = None
+    importance_score: float | None = Field(default=None, ge=0.0, le=1.0)
 
     @field_validator("title")
     @classmethod

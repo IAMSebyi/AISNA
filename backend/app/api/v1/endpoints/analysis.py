@@ -21,7 +21,12 @@ async def analyze_news_report(request: NewsReportRequest):
     try:
         agent = get_news_report_agent()
         report = await agent.run(request)
-        recommendation = generate_recommendation(report.sentiment)
+        extract_weights = getattr(agent, "extract_article_weights", None)
+        article_weights = extract_weights(request) if callable(extract_weights) else None
+        recommendation = generate_recommendation(
+            report.sentiment,
+            article_weights=article_weights,
+        )
         return NewsReportResult(
             summary=report.summary,
             sentiment=report.sentiment,

@@ -151,3 +151,98 @@ async def test_news_report_agent_rejects_unknown_citation_index():
 
     with pytest.raises(LLMServiceError, match="unknown article citation"):
         await agent.run(make_request(article_count=1))
+
+
+@pytest.mark.anyio
+async def test_news_report_agent_forwards_importance_and_effective_weight_to_llm():
+    request = NewsReportRequest(
+        symbol="AAPL",
+        articles=[
+            {
+                "title": "Apple unveils next-gen AI silicon roadmap",
+                "source": "Reuters",
+                "url": "https://example.com/aapl-structural",
+                "published_at": "2026-05-11",
+                "description": "Apple announced a multi-year architecture shift.",
+                "content": "Apple unveiled its next-generation silicon platform.",
+                "relevance_score": 0.92,
+                "effective_weight": 0.88,
+                "importance_tier": "structural",
+                "importance_score": 0.90,
+            },
+            {
+                "title": "Why Apple stock is trading flat today",
+                "source": "MarketWatch",
+                "url": "https://example.com/aapl-ephemeral",
+                "published_at": "2026-05-10",
+                "description": "Apple shares moved slightly in quiet trading.",
+                "content": "Apple shares were flat on light volume.",
+                "relevance_score": 0.75,
+                "effective_weight": 0.21,
+                "importance_tier": "ephemeral",
+                "importance_score": 0.25,
+            },
+        ],
+    )
+    llm_client = FakeLLMClient(make_report_payload(article_count=2))
+    agent = NewsReportAgent(llm_client=llm_client)
+
+    await agent.run(request)
+
+    user_prompt = llm_client.last_request["prompt"]
+    instructions = llm_client.last_request["instructions"]
+    assert '"effective_weight": 0.88' in user_prompt
+    assert '"importance_tier": "structural"' in user_prompt
+    assert '"importance_score": 0.9' in user_prompt
+    assert '"effective_weight": 0.21' in user_prompt
+    assert '"importance_tier": "ephemeral"' in user_prompt
+    assert "effective_weight" in instructions
+    assert "structural" in instructions
+
+
+def test_extract_article_weights_uses_post_filter_indices_and_score_fallback():
+    request = NewsReportRequest(
+        symbol="AAPL",
+        articles=[
+            {
+                "title": "Unrelated Microsoft cloud update",
+                "source": "Reuters",
+                "url": "https://example.com/msft",
+                "description": "Microsoft Azure announced pricing updates.",
+                "relevance_score": 0.01,
+                "effective_weight": 0.95,
+            },
+            {
+                "title": "Apple Q2 earnings beat estimates",
+                "source": "Reuters",
+                "url": "https://example.com/aapl-1",
+                "description": "Apple reported record quarterly earnings.",
+                "relevance_score": 0.90,
+                "effective_weight": 0.86,
+                "importance_tier": "structural",
+                "importance_score": 0.92,
+            },
+            {
+                "title": "Apple expands retail partnership",
+                "source": "Bloomberg",
+                "url": "https://example.com/aapl-2",
+                "description": "Apple partnered with regional carriers.",
+                "relevance_score": 0.80,
+                "importance_score": 0.55,
+            },
+            {
+                "title": "Apple daily recap",
+                "source": "Yahoo",
+                "url": "https://example.com/aapl-3",
+                "description": "Apple closed slightly higher.",
+                "relevance_score": 0.70,
+            },
+        ],
+    )
+
+    agent = NewsReportAgent(llm_client=FakeLLMClient(make_report_payload(article_count=1)))
+    weights = agent.extract_article_weights(request)
+
+    # First article is filtered out as irrelevant; remaining 3 become 1-based indices 1..3.
+    assert weights == {1: 0.86, 2: 0.55}
+
