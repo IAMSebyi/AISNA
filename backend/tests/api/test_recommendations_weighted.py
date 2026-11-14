@@ -13,6 +13,14 @@ from app.services.recommendations import generate_recommendation
 client = TestClient(app)
 
 
+@pytest.fixture(autouse=True)
+def isolate_price_targets(monkeypatch):
+    async def _no_targets(_symbol: str):
+        return None
+
+    monkeypatch.setattr(analysis, "get_analyst_price_targets", _no_targets)
+
+
 def _make_sentiment_result(
     *,
     overall_sentiment: str = "neutral",
