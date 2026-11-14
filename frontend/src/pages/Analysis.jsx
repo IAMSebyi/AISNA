@@ -1237,6 +1237,8 @@ function RecommendationPanel({ sentiment }) {
   const targetLabel = targets?.target_mean != null ? 'Analyst Mean Target' : 'Analyst Median Target';
   const upsideValue = targets?.upside_percent;
   const upsidePositive = typeof upsideValue === 'number' && upsideValue >= 0;
+  const hasNewsWeight = typeof recommendation.news_weight === 'number';
+  const hasValuationWeight = typeof recommendation.valuation_weight === 'number';
 
   return (
     <section className="glass-panel rounded-xl p-lg flex flex-col gap-md">
@@ -1255,8 +1257,16 @@ function RecommendationPanel({ sentiment }) {
         <Metric label="Confidence" value={`${Math.round(recommendation.confidence * 100)}%`} />
         {hasNewsScore && hasValuationScore && (
           <>
-            <Metric label="News Score" value={recommendation.news_score} />
-            <Metric label="Target Score" value={recommendation.valuation_score} />
+            <Metric
+              label="News Score"
+              subtext={hasNewsWeight ? `Weight: ${Math.round(recommendation.news_weight * 100)}%` : undefined}
+              value={recommendation.news_score}
+            />
+            <Metric
+              label="Target Score"
+              subtext={hasValuationWeight ? `Weight: ${Math.round(recommendation.valuation_weight * 100)}%` : undefined}
+              value={recommendation.valuation_score}
+            />
           </>
         )}
       </div>
@@ -1264,15 +1274,28 @@ function RecommendationPanel({ sentiment }) {
       {targets && (
         <div className="rounded-lg border border-outline-variant/20 bg-surface-container/60 p-md flex flex-col gap-sm">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span aria-hidden="true" className="material-symbols-outlined text-primary text-base">track_changes</span>
               <h3 className="font-label-sm text-label-sm text-on-surface uppercase">Analyst Target Context</h3>
+              {targets.market_cap_tier && targets.market_cap_tier !== 'Unknown' && (
+                <span className="inline-flex rounded border border-primary/30 bg-primary/10 px-2 py-0.5 font-data-mono text-[10px] text-primary">
+                  {targets.market_cap_tier} Cap
+                </span>
+              )}
+              {typeof targets.analyst_count === 'number' && (
+                <span className="inline-flex rounded border border-outline-variant/30 bg-surface-container-highest/60 px-2 py-0.5 font-data-mono text-[10px] text-on-surface-variant">
+                  {targets.analyst_count} analysts
+                </span>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2 font-data-mono text-[11px] text-on-surface-variant">
               <span>
                 {targets.latest_rating_date ? `Rated ${targets.latest_rating_date}` : 'Rating date unverified'}
               </span>
               <span>- Freshness: {Math.round(targets.freshness_weight * 100)}%</span>
+              {targets.recent_rating_count > 0 && (
+                <span>- {targets.recent_rating_count} actions (90d)</span>
+              )}
               {targets.is_stale_vs_news && (
                 <span className="inline-flex rounded border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-amber-300">
                   Predates recent news - discounted
@@ -1289,6 +1312,11 @@ function RecommendationPanel({ sentiment }) {
             <div className="rounded border border-outline-variant/20 bg-surface-container-highest/40 p-sm">
               <div className="font-label-sm text-[11px] text-on-surface-variant uppercase">{targetLabel}</div>
               <div className="font-data-mono text-body-lg text-on-surface mt-1">{formatPrice(targetValue)}</div>
+              {targets.weighted_recent_target != null && (
+                <div className="font-data-mono text-[11px] text-primary mt-0.5">
+                  Recency-weighted: {formatPrice(targets.weighted_recent_target)}
+                </div>
+              )}
               {targets.target_low != null && targets.target_high != null && (
                 <div className="font-data-mono text-[11px] text-on-surface-variant mt-0.5">
                   Range: {formatPrice(targets.target_low)} - {formatPrice(targets.target_high)}
@@ -1429,11 +1457,14 @@ function EmptyPanel({ title, icon, text }) {
   );
 }
 
-function Metric({ label, value }) {
+function Metric({ label, value, subtext }) {
   return (
     <div className="rounded-lg border border-outline-variant/20 bg-surface-container/60 p-md">
       <div className="font-label-sm text-label-sm text-on-surface-variant uppercase">{label}</div>
       <div className="font-headline-md text-headline-md text-on-surface mt-1">{value}</div>
+      {subtext && (
+        <div className="font-data-mono text-[11px] text-on-surface-variant mt-1">{subtext}</div>
+      )}
     </div>
   );
 }

@@ -12,6 +12,7 @@ import yfinance as yf
 from yfinance.exceptions import YFException
 
 from app.schemas.recommendation import AnalystPriceTargets
+from app.schemas.stock import MarketCapTier
 from app.services.news_decay import get_current_timestamp, parse_article_timestamp
 
 logger = logging.getLogger(__name__)
@@ -25,6 +26,12 @@ BREAKING_NEWS_WINDOW_SECONDS = 72.0 * 3600.0
 SAME_DAY_TOLERANCE_SECONDS = 86400.0
 CONTRADICTION_UPSIDE_THRESHOLD = 5.0
 HIGH_WEIGHT_THRESHOLD = 0.65
+MEGA_CAP_MIN = 200_000_000_000.0
+LARGE_CAP_MIN = 10_000_000_000.0
+MID_CAP_MIN = 2_000_000_000.0
+RECENT_RATING_WINDOW_DAYS = 90.0
+WEIGHTED_TARGET_WINDOW_DAYS = 180.0
+_PRICE_TARGET_COLUMNS = ("currentPriceTarget", "priceTarget", "target")
 
 _UTC = timezone(timedelta(0))
 RECOVERABLE_YAHOO_ERRORS = (
@@ -43,6 +50,30 @@ _TARGET_CACHE: dict[str, tuple[float, AnalystPriceTargets | None]] = {}
 def clear_price_target_cache() -> None:
     """Clear the in-memory analyst price target TTL cache."""
     _TARGET_CACHE.clear()
+
+
+def classify_market_cap_tier(market_cap: float | None) -> MarketCapTier:
+    """Map a numeric market capitalization (USD) to Mega/Large/Mid/Small."""
+    if market_cap is None or market_cap <= 0:
+        return "Unknown"
+    if market_cap >= MEGA_CAP_MIN:
+        return "Mega"
+    if market_cap >= LARGE_CAP_MIN:
+        return "Large"
+    if market_cap >= MID_CAP_MIN:
+        return "Mid"
+    return "Small"
+
+
+def parse_analyst_count(value: Any) -> int | None:
+    """Parse an integer analyst opinion count cleanly, returning None if invalid."""
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        count = int(value)
+    except (TypeError, ValueError):
+        return None
+    return count if count >= 0 else None
 
 
 def compute_base_target_freshness(rating_age_days: float | None) -> float:
@@ -89,7 +120,7 @@ def fetch_analyst_price_targets(
 async def get_analyst_price_targets(
     symbol: str,
     *,
-    timeout_seconds: float = 2.5,
+    timeout_seconds: float = 3.5,
 ) -> AnalystPriceTargets | None:
     """Asynchronously fetch analyst price targets with a strict timeout and safe None fallback."""
     try:
@@ -173,9 +204,23 @@ def _load_targets_from_yfinance(
     if reference_target is None or current_price is None:
         return None
 
-    upside_percent = round(((reference_target - current_price) / current_price) * 100.0, 2)
-    latest_rating_date, rating_age_days = extract_latest_rating_info(ticker, now_ts)
-    freshness_weight = compute_base_target_freshness(rating_age_days)
+    (
+        latest_rating_date,
+        rating_age_days,
+        weighted_recent_target,
+        recent_rating_count,
+        freshness_weight,
+        weighted_target_count,
+    ) = extract_weighted_rating_info(ticker, now_ts)
+    market_cap, analyst_count = _resolve_market_context(ticker, raw_targets)
+    market_cap_tier = classify_market_cap_tier(market_cap)
+
+    effective_target = reference_target
+    if weighted_recent_target is not None and weighted_target_count > 0:
+        recent_share = min(0.65, 0.25 + 0.15 * weighted_target_count)
+        effective_target = (weighted_recent_target * recent_share) + (reference_target * (1.0 - recent_share))
+
+    upside_percent = round(((effective_target - current_price) / current_price) * 100.0, 2)
 
     return AnalystPriceTargets(
         current_price=round(current_price, 2),
@@ -188,7 +233,38 @@ def _load_targets_from_yfinance(
         rating_age_days=rating_age_days,
         freshness_weight=freshness_weight,
         is_stale_vs_news=False,
+        market_cap=round(market_cap, 2) if market_cap is not None else None,
+        market_cap_tier=market_cap_tier,
+        analyst_count=analyst_count,
+        weighted_recent_target=weighted_recent_target,
+        recent_rating_count=recent_rating_count,
     )
+
+
+def _resolve_market_context(
+    ticker: Any,
+    raw_targets: Mapping[str, Any],
+) -> tuple[float | None, int | None]:
+    market_cap: float | None = None
+    try:
+        fast_info = getattr(ticker, "fast_info", None)
+        market_cap = positive_finite(getattr(fast_info, "market_cap", None))
+    except RECOVERABLE_YAHOO_ERRORS:
+        market_cap = None
+
+    analyst_count = parse_analyst_count(raw_targets.get("numberOfAnalystOpinions"))
+
+    if market_cap is None or analyst_count is None:
+        try:
+            raw_info = getattr(ticker, "info", None)
+            if isinstance(raw_info, Mapping):
+                market_cap = market_cap or positive_finite(raw_info.get("marketCap"))
+                if analyst_count is None:
+                    analyst_count = parse_analyst_count(raw_info.get("numberOfAnalystOpinions"))
+        except RECOVERABLE_YAHOO_ERRORS:
+            pass
+
+    return market_cap, analyst_count
 
 
 def _resolve_current_price(ticker: Any, raw_targets: Mapping[str, Any]) -> float | None:
@@ -202,26 +278,93 @@ def _resolve_current_price(ticker: Any, raw_targets: Mapping[str, Any]) -> float
         return None
 
 
+def extract_weighted_rating_info(
+    ticker: Any,
+    now_ts: float,
+) -> tuple[str | None, float | None, float | None, int, float, int]:
+    """Compute latest rating age, exponential-decay weighted recent targets, and recency breadth."""
+    try:
+        grades = getattr(ticker, "upgrades_downgrades", None)
+        if grades is None or getattr(grades, "empty", True):
+            return None, None, None, 0, UNVERIFIED_DATE_FRESHNESS, 0
+
+        target_col = next(
+            (
+                col
+                for col in getattr(grades, "columns", [])
+                if str(col).lower() in {name.lower() for name in _PRICE_TARGET_COLUMNS}
+            ),
+            None,
+        )
+
+        latest_dt: datetime | None = None
+        min_age_days: float | None = None
+        recent_rating_count = 0
+        recent_weight_sum = 0.0
+        weighted_target_num = 0.0
+        weighted_target_den = 0.0
+        weighted_target_count = 0
+
+        for idx, row in grades.iterrows():
+            if idx is None or pd.isna(idx):
+                continue
+            dt = idx.to_pydatetime() if hasattr(idx, "to_pydatetime") else idx
+            if not isinstance(dt, datetime) or pd.isna(dt):
+                continue
+            dt = dt.replace(tzinfo=_UTC) if dt.tzinfo is None else dt.astimezone(_UTC)
+            age_days = max(0.0, now_ts - dt.timestamp()) / 86400.0
+
+            if min_age_days is None or age_days < min_age_days:
+                min_age_days = age_days
+                latest_dt = dt
+
+            decay = 0.5 ** (max(0.0, age_days - TARGET_GRACE_DAYS) / TARGET_HALF_LIFE_DAYS)
+            if age_days <= RECENT_RATING_WINDOW_DAYS:
+                recent_rating_count += 1
+                recent_weight_sum += decay
+
+            if target_col is not None and age_days <= WEIGHTED_TARGET_WINDOW_DAYS:
+                firm_target = positive_finite(row.get(target_col))
+                if firm_target is not None:
+                    weighted_target_num += decay * firm_target
+                    weighted_target_den += decay
+                    weighted_target_count += 1
+
+        if latest_dt is None or min_age_days is None:
+            return None, None, None, 0, UNVERIFIED_DATE_FRESHNESS, 0
+
+        rounded_age = round(min_age_days, 2)
+        base_freshness = compute_base_target_freshness(rounded_age)
+        if min_age_days > TARGET_GRACE_DAYS and recent_rating_count >= 3:
+            breadth_boost = 0.10 * min(1.0, recent_weight_sum / 4.0)
+            freshness = round(min(1.0, base_freshness + breadth_boost), 4)
+        else:
+            freshness = base_freshness
+
+        weighted_recent_target = (
+            round(weighted_target_num / weighted_target_den, 2)
+            if weighted_target_den > 0.0
+            else None
+        )
+        return (
+            latest_dt.date().isoformat(),
+            rounded_age,
+            weighted_recent_target,
+            recent_rating_count,
+            freshness,
+            weighted_target_count,
+        )
+    except RECOVERABLE_YAHOO_ERRORS:
+        return None, None, None, 0, UNVERIFIED_DATE_FRESHNESS, 0
+
+
 def extract_latest_rating_info(
     ticker: Any,
     now_ts: float,
 ) -> tuple[str | None, float | None]:
     """Extract the most recent analyst rating date (ISO YYYY-MM-DD) and age in days."""
-    try:
-        grades = getattr(ticker, "upgrades_downgrades", None)
-        if grades is None or getattr(grades, "empty", True):
-            return None, None
-        latest_idx = grades.index.max()
-        if latest_idx is None or pd.isna(latest_idx):
-            return None, None
-        dt = latest_idx.to_pydatetime() if hasattr(latest_idx, "to_pydatetime") else latest_idx
-        if not isinstance(dt, datetime) or pd.isna(dt):
-            return None, None
-        dt = dt.replace(tzinfo=_UTC) if dt.tzinfo is None else dt.astimezone(_UTC)
-        age_days = round(max(0.0, now_ts - dt.timestamp()) / 86400.0, 2)
-        return dt.date().isoformat(), age_days
-    except RECOVERABLE_YAHOO_ERRORS:
-        return None, None
+    latest_date, age_days, *_ = extract_weighted_rating_info(ticker, now_ts)
+    return latest_date, age_days
 
 
 def _newest_contradicting_impact_ts(

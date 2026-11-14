@@ -277,7 +277,10 @@ def test_news_report_endpoint_integrates_price_targets_and_tempers_action(monkey
     rec = response.json()["recommendation"]
     assert rec["action"] == "Hold"
     assert rec["news_score"] == 0.928
-    assert rec["valuation_score"] == -0.833
+    assert rec["valuation_score"] == -0.555
+    assert rec["news_weight"] is not None
+    assert rec["valuation_weight"] is not None
+    assert round(rec["news_weight"] + rec["valuation_weight"], 3) == 1.0
     assert rec["price_target_context"]["upside_percent"] == -25.0
     assert rec["price_target_context"]["current_price"] == 240.0
 

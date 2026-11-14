@@ -250,7 +250,9 @@ describe('Analysis page importance & sync wiring', () => {
               confidence: 0.56,
               score: -0.28,
               news_score: -0.68,
-              valuation_score: 0.8,
+              valuation_score: 0.52,
+              news_weight: 0.62,
+              valuation_weight: 0.38,
               reasoning: 'Positive upside tempers negative news sentiment.',
               factors: ['Analyst mean target ($155.00) implies +24.0% vs. current price ($125.00).'],
               price_target_context: {
@@ -264,6 +266,10 @@ describe('Analysis page importance & sync wiring', () => {
                 rating_age_days: 35.0,
                 freshness_weight: 0.15,
                 is_stale_vs_news: true,
+                market_cap_tier: 'Mega',
+                analyst_count: 34,
+                weighted_recent_target: 168.0,
+                recent_rating_count: 6,
               },
             },
           }),
@@ -293,6 +299,12 @@ describe('Analysis page importance & sync wiring', () => {
       expect(screen.getByText('$155.00')).toBeInTheDocument()
       expect(screen.getByText('+24.0%')).toBeInTheDocument()
       expect(screen.getByText('Predates recent news - discounted')).toBeInTheDocument()
+      expect(screen.getByText('Weight: 62%')).toBeInTheDocument()
+      expect(screen.getByText('Weight: 38%')).toBeInTheDocument()
+      expect(screen.getByText('Mega Cap')).toBeInTheDocument()
+      expect(screen.getByText('34 analysts')).toBeInTheDocument()
+      expect(screen.getByText('Recency-weighted: $168.00')).toBeInTheDocument()
+      expect(screen.getByText('- 6 actions (90d)')).toBeInTheDocument()
       expect(screen.getByText('News Score')).toBeInTheDocument()
       expect(screen.getByText('Target Score')).toBeInTheDocument()
     })

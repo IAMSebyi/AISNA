@@ -22,9 +22,14 @@ from app.schemas.stock import (
     StockSearchResult,
 )
 from app.services.market_valuation import (
+    LARGE_CAP_MIN,
+    MEGA_CAP_MIN,
+    MID_CAP_MIN,
     RECOVERABLE_YAHOO_ERRORS,
+    classify_market_cap_tier,
     compute_base_target_freshness,
     extract_latest_rating_info,
+    parse_analyst_count,
     positive_finite,
 )
 from app.services.news_decay import get_current_timestamp
@@ -42,9 +47,6 @@ MIN_SEGMENT_SNAPSHOTS = 12
 FAILURE_BACKOFF_BASE_SECONDS = 1800.0
 FAILURE_BACKOFF_MAX_SECONDS = 21600.0
 
-MEGA_CAP_MIN = 200_000_000_000.0
-LARGE_CAP_MIN = 10_000_000_000.0
-MID_CAP_MIN = 2_000_000_000.0
 STALE_TARGET_AGE_DAYS = 45.0
 MARKET_CAP_TIER_ORDER: tuple[MarketCapTier, ...] = ("Mega", "Large", "Mid", "Small")
 
@@ -222,19 +224,6 @@ _CORE_SEED_PRIORITIES = _compute_core_seed_priorities()
 def clear_screener_cache() -> None:
     """Clear the in-memory screener item TTL cache."""
     _ITEM_CACHE.clear()
-
-
-def classify_market_cap_tier(market_cap: float | None) -> MarketCapTier:
-    """Map a numeric market capitalization (USD) to Mega/Large/Mid/Small."""
-    if market_cap is None or market_cap <= 0:
-        return "Unknown"
-    if market_cap >= MEGA_CAP_MIN:
-        return "Mega"
-    if market_cap >= LARGE_CAP_MIN:
-        return "Large"
-    if market_cap >= MID_CAP_MIN:
-        return "Mid"
-    return "Small"
 
 
 def assess_screener_signal(
@@ -1398,11 +1387,4 @@ def _resolve_market_cap(ticker: Any, info: Mapping[str, Any]) -> float | None:
         return None
 
 
-def _parse_analyst_count(value: Any) -> int | None:
-    if isinstance(value, bool) or value is None:
-        return None
-    try:
-        count = int(value)
-    except (TypeError, ValueError):
-        return None
-    return count if count >= 0 else None
+_parse_analyst_count = parse_analyst_count

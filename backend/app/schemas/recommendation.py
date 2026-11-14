@@ -2,6 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.stock import MarketCapTier
+
 RecommendationLabel = Literal["Buy", "Hold", "Sell"]
 
 
@@ -18,6 +20,11 @@ class AnalystPriceTargets(BaseModel):
     rating_age_days: float | None = Field(default=None, ge=0.0)
     freshness_weight: float = Field(default=1.0, ge=0.0, le=1.0)
     is_stale_vs_news: bool = False
+    market_cap: float | None = Field(default=None, gt=0)
+    market_cap_tier: MarketCapTier = "Unknown"
+    analyst_count: int | None = Field(default=None, ge=0)
+    weighted_recent_target: float | None = Field(default=None, gt=0)
+    recent_rating_count: int = Field(default=0, ge=0)
 
 
 class RecommendationResult(BaseModel):
@@ -30,4 +37,6 @@ class RecommendationResult(BaseModel):
     factors: list[str]
     news_score: float | None = Field(default=None, ge=-1.0, le=1.0)
     valuation_score: float | None = Field(default=None, ge=-1.0, le=1.0)
+    news_weight: float | None = Field(default=None, ge=0.0, le=1.0)
+    valuation_weight: float | None = Field(default=None, ge=0.0, le=1.0)
     price_target_context: AnalystPriceTargets | None = None
