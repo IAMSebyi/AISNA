@@ -1,6 +1,16 @@
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 from pydantic import BaseModel, Field
+
+MarketCapTier = Literal["Mega", "Large", "Mid", "Small", "Unknown"]
+ScreenerSignal = Literal[
+    "high_conviction",
+    "speculative_upside",
+    "balanced",
+    "overextended",
+    "stale_target",
+]
 
 
 class NewsArticle(BaseModel):
@@ -57,4 +67,36 @@ class StockHistory(BaseModel):
     symbol: str
     period: str
     history: list[StockHistoryPoint]
+
+
+class StockScreenerItem(BaseModel):
+    symbol: str
+    name: str
+    sector: str
+    market_cap: float | None = Field(default=None, ge=0.0)
+    market_cap_tier: MarketCapTier
+    current_price: float = Field(..., gt=0.0)
+    target_mean: float | None = Field(default=None, gt=0.0)
+    target_median: float | None = Field(default=None, gt=0.0)
+    target_low: float | None = Field(default=None, gt=0.0)
+    target_high: float | None = Field(default=None, gt=0.0)
+    upside_percent: float
+    target_spread_percent: float | None = None
+    analyst_count: int | None = Field(default=None, ge=0)
+    latest_rating_date: str | None = None
+    rating_age_days: float | None = Field(default=None, ge=0.0)
+    freshness_weight: float = Field(default=1.0, ge=0.0, le=1.0)
+    signal: ScreenerSignal
+    risk_note: str
+
+
+class StockScreenerResponse(BaseModel):
+    items: list[StockScreenerItem]
+    available_sectors: list[str]
+    available_market_caps: list[MarketCapTier]
+    generated_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone(timedelta(0)))
+    )
+    cached: bool = False
+
 

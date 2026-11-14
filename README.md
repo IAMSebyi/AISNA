@@ -42,6 +42,7 @@ graph TD
         App --> Router[React Router]
         Router --> TerminalPage[Terminal.jsx]
         Router --> AnalysisPage[Analysis.jsx]
+        Router --> ScreenerPage[Screener.jsx]
         Router --> PortfolioPage[Portfolio.jsx]
         Router --> SettingsPage[Settings.jsx]
 
@@ -49,6 +50,7 @@ graph TD
 
         TerminalPage --> stocksApi[stocksApi.js]
         AnalysisPage --> stocksApi
+        ScreenerPage --> stocksApi
         AnalysisPage --> analysisApi[analysisApi.js]
         PortfolioPage --> analysisApi
 
@@ -321,6 +323,7 @@ Frontend runs at `http://localhost:5173`.
 ### Stock Data, Sync & News Cache
 
 - `GET /api/v1/stocks/market/snapshot` — live market prices via `yfinance`
+- `GET /api/v1/stocks/screener` — live analyst upside screener comparing current prices vs. consensus target prices, with sector, market-cap tier (`Mega`/`Large`/`Mid`/`Small`), sorting, and target freshness metadata
 - `GET /api/v1/stocks/{symbol}` — live quote summary via `yfinance`
 - `GET /api/v1/stocks/{symbol}/history` — OHLCV price history (`1mo`, `3mo`, `6mo`, `1y`)
 - `GET /api/v1/stocks/{symbol}/news?include_importance=true` — active cached news sorted by time-decayed `effective_weight`, with Alpha Vantage → `yfinance` fallback and on-demand importance classification

@@ -2,6 +2,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import TopNavBar from './components/TopNavBar';
 import Terminal from './pages/Terminal';
 import Analysis from './pages/Analysis';
+import Screener from './pages/Screener';
 import Portfolio from './pages/Portfolio';
 import Settings from './pages/Settings';
 
@@ -17,6 +18,7 @@ function App() {
               <Route path="/dashboard" element={<Terminal />} />
               <Route path="/terminal" element={<Terminal />} />
               <Route path="/analysis" element={<Analysis />} />
+              <Route path="/screener" element={<Screener />} />
               <Route path="/portfolio" element={<Portfolio />} />
               <Route path="/settings" element={<Settings />} />
             </Routes>

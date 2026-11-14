@@ -2,6 +2,7 @@ import logging
 import math
 import re
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 import yfinance as yf
 from fastapi import APIRouter, HTTPException, Query
@@ -9,11 +10,13 @@ from fastapi import APIRouter, HTTPException, Query
 from app.agents.news_importance import NewsImportanceAgent
 from app.core.config import settings
 from app.schemas.stock import (
+    MarketCapTier,
     MarketSnapshot,
     NewsArticle,
     NewsArticleWithImportance,
     StockHistory,
     StockQuote,
+    StockScreenerResponse,
 )
 from app.services import news_cache
 from app.services.news_collector import NewsCollectorService
@@ -26,6 +29,7 @@ from app.services.news_providers import (
     filter_relevant_articles,
     map_alpha_vantage_article,
 )
+from app.services.stock_screener import get_screener_stocks_async
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +81,63 @@ def get_market_snapshot(symbols: str = "AAPL,MSFT,NVDA,GOOGL,AMZN,META,TSLA"):
             continue
             
     return snapshots
+
+
+async def get_screener_data(
+    *,
+    symbols: list[str] | None,
+    extra_symbols: list[str] | None,
+    sector: str | None,
+    market_cap_tier: MarketCapTier | None,
+    sort_by: str,
+    refresh: bool,
+) -> StockScreenerResponse:
+    """Resolve analyst-upside screener data (isolated helper for testability)."""
+    return await get_screener_stocks_async(
+        symbols=symbols,
+        extra_symbols=extra_symbols,
+        sector=sector,
+        market_cap_tier=market_cap_tier,
+        sort_by=sort_by,
+        refresh=refresh,
+    )
+
+
+def _parse_optional_symbol_csv(raw_symbols: str | None) -> list[str] | None:
+    if not raw_symbols or not raw_symbols.strip():
+        return None
+    parts = [part for part in raw_symbols.split(",") if part and part.strip()]
+    if not parts:
+        return None
+    return [_normalize_symbol(part) for part in parts]
+
+
+@router.get("/screener", response_model=StockScreenerResponse)
+async def get_stock_screener(
+    sector: str | None = Query(default=None, max_length=64),
+    market_cap: MarketCapTier | None = None,
+    sort_by: Literal[
+        "upside_desc",
+        "upside_asc",
+        "market_cap_desc",
+        "freshness_desc",
+        "symbol_asc",
+    ] = "upside_desc",
+    symbols: str | None = Query(default=None, max_length=500),
+    extra_symbols: str | None = Query(default=None, max_length=200),
+    refresh: bool = False,
+):
+    parsed_symbols = _parse_optional_symbol_csv(symbols)
+    parsed_extra = _parse_optional_symbol_csv(extra_symbols)
+    return await get_screener_data(
+        symbols=parsed_symbols,
+        extra_symbols=parsed_extra,
+        sector=sector,
+        market_cap_tier=market_cap,
+        sort_by=sort_by,
+        refresh=refresh,
+    )
+
 
 @router.get("/{symbol}", response_model=StockQuote)
 def get_stock_quote(symbol: str):

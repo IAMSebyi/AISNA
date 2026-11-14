@@ -27,7 +27,7 @@ CONTRADICTION_UPSIDE_THRESHOLD = 5.0
 HIGH_WEIGHT_THRESHOLD = 0.65
 
 _UTC = timezone(timedelta(0))
-_RECOVERABLE_YAHOO_ERRORS = (
+RECOVERABLE_YAHOO_ERRORS = (
     OSError,
     ValueError,
     KeyError,
@@ -97,7 +97,7 @@ async def get_analyst_price_targets(
             asyncio.to_thread(fetch_analyst_price_targets, symbol),
             timeout=timeout_seconds,
         )
-    except (TimeoutError, *_RECOVERABLE_YAHOO_ERRORS) as exc:
+    except (TimeoutError, *RECOVERABLE_YAHOO_ERRORS) as exc:
         logger.debug("Skipping analyst price targets for %s: %s", symbol, exc)
         return None
 
@@ -157,24 +157,24 @@ def _load_targets_from_yfinance(
     try:
         ticker = ticker_factory(symbol)
         raw_targets = getattr(ticker, "analyst_price_targets", None)
-    except _RECOVERABLE_YAHOO_ERRORS as exc:
+    except RECOVERABLE_YAHOO_ERRORS as exc:
         logger.debug("Analyst price targets unavailable for %s: %s", symbol, exc)
         return None
 
     if not isinstance(raw_targets, Mapping) or not raw_targets:
         return None
 
-    target_mean = _positive_finite(raw_targets.get("mean"))
-    target_median = _positive_finite(raw_targets.get("median"))
-    target_low = _positive_finite(raw_targets.get("low"))
-    target_high = _positive_finite(raw_targets.get("high"))
+    target_mean = positive_finite(raw_targets.get("mean"))
+    target_median = positive_finite(raw_targets.get("median"))
+    target_low = positive_finite(raw_targets.get("low"))
+    target_high = positive_finite(raw_targets.get("high"))
     reference_target = target_mean if target_mean is not None else target_median
     current_price = _resolve_current_price(ticker, raw_targets)
     if reference_target is None or current_price is None:
         return None
 
     upside_percent = round(((reference_target - current_price) / current_price) * 100.0, 2)
-    latest_rating_date, rating_age_days = _extract_latest_rating_info(ticker, now_ts)
+    latest_rating_date, rating_age_days = extract_latest_rating_info(ticker, now_ts)
     freshness_weight = compute_base_target_freshness(rating_age_days)
 
     return AnalystPriceTargets(
@@ -192,20 +192,21 @@ def _load_targets_from_yfinance(
 
 
 def _resolve_current_price(ticker: Any, raw_targets: Mapping[str, Any]) -> float | None:
-    direct = _positive_finite(raw_targets.get("current"))
+    direct = positive_finite(raw_targets.get("current"))
     if direct is not None:
         return direct
     try:
         fast_info = getattr(ticker, "fast_info", None)
-        return _positive_finite(getattr(fast_info, "last_price", None))
-    except _RECOVERABLE_YAHOO_ERRORS:
+        return positive_finite(getattr(fast_info, "last_price", None))
+    except RECOVERABLE_YAHOO_ERRORS:
         return None
 
 
-def _extract_latest_rating_info(
+def extract_latest_rating_info(
     ticker: Any,
     now_ts: float,
 ) -> tuple[str | None, float | None]:
+    """Extract the most recent analyst rating date (ISO YYYY-MM-DD) and age in days."""
     try:
         grades = getattr(ticker, "upgrades_downgrades", None)
         if grades is None or getattr(grades, "empty", True):
@@ -219,7 +220,7 @@ def _extract_latest_rating_info(
         dt = dt.replace(tzinfo=_UTC) if dt.tzinfo is None else dt.astimezone(_UTC)
         age_days = round(max(0.0, now_ts - dt.timestamp()) / 86400.0, 2)
         return dt.date().isoformat(), age_days
-    except _RECOVERABLE_YAHOO_ERRORS:
+    except RECOVERABLE_YAHOO_ERRORS:
         return None, None
 
 
@@ -269,7 +270,8 @@ def _read_field(item: Any, field: str) -> Any:
     return getattr(item, field, None)
 
 
-def _positive_finite(value: Any) -> float | None:
+def positive_finite(value: Any) -> float | None:
+    """Return value as float when finite and strictly positive, else None."""
     if isinstance(value, bool) or value is None:
         return None
     try:

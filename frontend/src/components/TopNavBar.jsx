@@ -5,6 +5,7 @@ import { getProfile, PROFILE_CHANGED_EVENT } from '../services/profileStorage';
 const navItems = [
   { to: '/dashboard', label: 'Dashboard' },
   { to: '/analysis', label: 'Analysis' },
+  { to: '/screener', label: 'Screener' },
   { to: '/portfolio', label: 'Favorites' },
 ];
 
