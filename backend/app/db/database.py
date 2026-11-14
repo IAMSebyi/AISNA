@@ -80,6 +80,19 @@ CREATE INDEX IF NOT EXISTS idx_analysis_archive_symbol_created
 
 CREATE INDEX IF NOT EXISTS idx_analysis_archive_created
     ON analysis_archive (created_at DESC);
+
+CREATE TABLE IF NOT EXISTS stock_directory (
+    symbol TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    aliases_text TEXT NOT NULL DEFAULT '',
+    exchange TEXT NOT NULL DEFAULT '',
+    sector TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'seed',
+    updated_at REAL NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_stock_directory_name
+    ON stock_directory (name);
 """
 
 COMMON_SCHEMA_SQL = f"{NEWS_SCHEMA_SQL}\n{PERSISTENCE_SCHEMA_SQL}"

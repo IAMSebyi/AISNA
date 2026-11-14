@@ -17,6 +17,7 @@ from app.schemas.stock import (
     StockHistory,
     StockQuote,
     StockScreenerResponse,
+    StockSearchResult,
 )
 from app.services import news_cache
 from app.services.news_collector import NewsCollectorService
@@ -29,6 +30,7 @@ from app.services.news_providers import (
     filter_relevant_articles,
     map_alpha_vantage_article,
 )
+from app.services.stock_directory import search_stocks_async
 from app.services.stock_screener import get_screener_stocks_async
 
 logger = logging.getLogger(__name__)
@@ -137,6 +139,26 @@ async def get_stock_screener(
         sort_by=sort_by,
         refresh=refresh,
     )
+
+
+async def search_stock_directory(
+    query: str,
+    *,
+    limit: int = 8,
+    include_live: bool = True,
+) -> list[StockSearchResult]:
+    """Search the SQLite stock directory with optional live Yahoo lookup."""
+    return await search_stocks_async(query, limit=limit, include_live=include_live)
+
+
+@router.get("/search", response_model=list[StockSearchResult])
+async def search_stocks_endpoint(
+    q: str = Query(default="", max_length=120),
+    limit: int = Query(default=8, ge=1, le=20),
+    live: bool = True,
+):
+    """Autocomplete stock tickers by symbol, company name, or alias."""
+    return await search_stock_directory(q, limit=limit, include_live=live)
 
 
 @router.get("/{symbol}", response_model=StockQuote)

@@ -100,3 +100,13 @@ class StockScreenerResponse(BaseModel):
     cached: bool = False
 
 
+class StockSearchResult(BaseModel):
+    symbol: str
+    name: str
+    aliases: list[str] = Field(default_factory=list)
+    exchange: str = ""
+    sector: str = ""
+    source: str = "seed"
+
+
+

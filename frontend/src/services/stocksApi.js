@@ -118,3 +118,94 @@ export function fetchStockScreener(options = {}) {
     'Screener data is currently unavailable. Please try again shortly.',
   );
 }
+
+const EXPLICIT_UPPERCASE_TICKER_RE = /^[A-Z0-9]{1,5}(?:[.-][A-Z0-9]{1,3})?$/;
+
+function normalizeCompareText(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function findBestSuggestionMatch(rawInput, suggestions = []) {
+  if (!Array.isArray(suggestions) || suggestions.length === 0) {
+    return '';
+  }
+
+  const upper = String(rawInput ?? '').trim().toUpperCase();
+  const exactSymbol = suggestions.find((item) => item?.symbol?.toUpperCase() === upper);
+  if (exactSymbol) {
+    return exactSymbol.symbol.toUpperCase();
+  }
+
+  const normalizedInput = normalizeCompareText(rawInput);
+  if (normalizedInput) {
+    const exactNameOrAlias = suggestions.find((item) => {
+      if (normalizeCompareText(item?.name) === normalizedInput) {
+        return true;
+      }
+      return (
+        Array.isArray(item?.aliases)
+        && item.aliases.some((alias) => normalizeCompareText(alias) === normalizedInput)
+      );
+    });
+    if (exactNameOrAlias) {
+      return exactNameOrAlias.symbol.toUpperCase();
+    }
+  }
+
+  return suggestions[0]?.symbol ? suggestions[0].symbol.toUpperCase() : '';
+}
+
+export async function searchStocks(query = '', { limit = 8, live = true, signal } = {}) {
+  const params = new URLSearchParams();
+  params.set('q', String(query ?? '').trim());
+  params.set('limit', String(limit));
+  if (!live) {
+    params.set('live', 'false');
+  }
+
+  const fetchOptions = signal ? { signal } : null;
+  const payload = await requestStockJson(
+    `${API_BASE}/search?${params.toString()}`,
+    fetchOptions,
+    'Stock search is currently unavailable. Please try again shortly.',
+  );
+  return Array.isArray(payload) ? payload : [];
+}
+
+export async function resolveStockSymbolInput(rawInput, cachedSuggestions = []) {
+  const trimmed = String(rawInput ?? '').trim();
+  if (!trimmed) {
+    return '';
+  }
+
+  const cachedMatch = findBestSuggestionMatch(trimmed, cachedSuggestions);
+  if (cachedMatch) {
+    return cachedMatch;
+  }
+
+  const normalizedTicker = normalizeStockSymbol(trimmed);
+  const hasWhitespace = /\s/.test(trimmed);
+  if (!hasWhitespace && EXPLICIT_UPPERCASE_TICKER_RE.test(trimmed)) {
+    return normalizedTicker;
+  }
+
+  try {
+    const results = await searchStocks(trimmed, { limit: 5 });
+    const fetchedMatch = findBestSuggestionMatch(trimmed, results);
+    if (fetchedMatch) {
+      return fetchedMatch;
+    }
+  } catch {
+    // Fall back to explicit ticker validation when directory lookup is unavailable.
+  }
+
+  if (!hasWhitespace && isValidStockSymbol(normalizedTicker)) {
+    return normalizedTicker;
+  }
+
+  return '';
+}

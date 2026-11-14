@@ -3,8 +3,9 @@ import { Link } from 'react-router-dom';
 import {
   fetchStockScreener,
   isValidStockSymbol,
-  normalizeStockSymbol,
+  resolveStockSymbolInput,
 } from '../services/stocksApi';
+import StockAutocompleteInput from '../components/StockAutocompleteInput';
 
 const MARKET_CAP_OPTIONS = [
   { value: 'All', label: 'All Caps' },
@@ -133,11 +134,11 @@ export default function Screener() {
     }
   };
 
-  const handleAddCustomTicker = (event) => {
-    event.preventDefault();
-    const normalized = normalizeStockSymbol(customTickerInput);
+  const [tickerSuggestions, setTickerSuggestions] = useState([]);
+
+  const addResolvedCustomTicker = (normalized) => {
     if (!isValidStockSymbol(normalized)) {
-      setError('Enter a valid ticker using 1-12 letters, numbers, dots, or hyphens.');
+      setError('Enter a valid ticker or company name (e.g. AMD or Apple).');
       return;
     }
     setError('');
@@ -147,6 +148,12 @@ export default function Screener() {
     }
     setIsLoading(true);
     setExtraSymbols((current) => [...current, normalized]);
+  };
+
+  const handleAddCustomTicker = async (event) => {
+    event.preventDefault();
+    const resolved = await resolveStockSymbolInput(customTickerInput, tickerSuggestions);
+    addResolvedCustomTicker(resolved);
   };
 
   const sectorOptions = useMemo(() => {
@@ -201,14 +208,15 @@ export default function Screener() {
 
         <div className="flex flex-wrap items-center gap-2">
           <form className="flex items-center gap-2" onSubmit={handleAddCustomTicker}>
-            <input
-              aria-label="Add custom ticker"
-              className="w-36 rounded-lg border border-outline-variant/40 bg-surface-container-highest px-3 py-2 font-data-mono text-data-mono text-on-surface outline-none focus:border-primary"
-              maxLength={12}
-              placeholder="Add ticker..."
-              type="text"
+            <StockAutocompleteInput
+              ariaLabel="Add custom ticker"
+              className="w-48 rounded-lg border border-outline-variant/40 bg-surface-container-highest px-3 py-2 font-data-mono text-data-mono text-on-surface outline-none focus:border-primary"
+              onChange={setCustomTickerInput}
+              onSelect={(item) => addResolvedCustomTicker(item.symbol)}
+              onSuggestionsChange={setTickerSuggestions}
+              placeholder="Ticker or company..."
+              trailingSlot={null}
               value={customTickerInput}
-              onChange={(event) => setCustomTickerInput(event.target.value)}
             />
             <button
               className="inline-flex items-center gap-1.5 rounded-lg border border-outline-variant/40 px-3 py-2 text-on-surface-variant hover:text-on-surface hover:border-primary transition-colors font-label-sm text-label-sm cursor-pointer"

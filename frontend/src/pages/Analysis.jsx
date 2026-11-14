@@ -12,7 +12,14 @@ import {
 import { analyzeNewsReport } from '../services/analysisApi';
 import { isFavoriteTicker, toggleFavoriteTicker } from '../services/favoritesStorage';
 import { addSearchHistoryItem, clearSearchHistory, getSearchHistory } from '../services/searchHistoryStorage';
-import { fetchStockNews, isValidStockSymbol, normalizeStockSymbol, syncStockNews } from '../services/stocksApi';
+import {
+  fetchStockNews,
+  isValidStockSymbol,
+  normalizeStockSymbol,
+  resolveStockSymbolInput,
+  syncStockNews,
+} from '../services/stocksApi';
+import StockAutocompleteInput from '../components/StockAutocompleteInput';
 import StockChart from '../components/StockChart';
 import { getProfile } from '../services/profileStorage';
 
@@ -254,6 +261,8 @@ export default function Analysis() {
     };
   }, []);
 
+  const [symbolSuggestions, setSymbolSuggestions] = useState([]);
+  const hasSymbolInput = Boolean(String(symbol || '').trim());
   const normalizedSymbol = normalizeStockSymbol(symbol);
   const symbolIsValid = isValidStockSymbol(symbol);
   const isCurrentTickerFavorite = symbolIsValid && isFavoriteTicker(normalizedSymbol);
@@ -331,10 +340,19 @@ export default function Analysis() {
     setExpandedIndex(0);
   };
 
-  const handleFetchNews = async () => {
-    if (!symbolIsValid) {
-      setError('Enter a valid ticker using letters, numbers, dots, or hyphens.');
+  const handleFetchNews = async (overrideInput) => {
+    const rawInput = typeof overrideInput === 'string' ? overrideInput : symbol;
+    const resolvedSymbol = typeof overrideInput === 'string' && isValidStockSymbol(overrideInput)
+      ? normalizeStockSymbol(overrideInput)
+      : await resolveStockSymbolInput(rawInput, symbolSuggestions);
+
+    if (!isValidStockSymbol(resolvedSymbol)) {
+      setError('Enter a valid ticker or company name (e.g. AAPL or Apple).');
       return;
+    }
+
+    if (resolvedSymbol !== symbol) {
+      setSymbol(resolvedSymbol);
     }
 
     setIsFetchingNews(true);
@@ -345,12 +363,12 @@ export default function Analysis() {
     setActiveResultPanel('');
 
     try {
-      const fetchedArticles = await fetchStockNews(normalizedSymbol, 5, { includeImportance: true });
+      const fetchedArticles = await fetchStockNews(resolvedSymbol, 5, { includeImportance: true });
       if (fetchedArticles.length === 0) {
         setNewsNotice('No news articles were found for this ticker.');
         setNewsArticles([]);
       } else {
-        applyFetchedArticles(fetchedArticles, normalizedSymbol);
+        applyFetchedArticles(fetchedArticles, resolvedSymbol);
       }
     } catch (err) {
       setError(err.message || 'Failed to fetch news.');
@@ -360,9 +378,14 @@ export default function Analysis() {
   };
 
   const handleSyncNews = async () => {
-    if (!symbolIsValid) {
-      setError('Enter a valid ticker using letters, numbers, dots, or hyphens.');
+    const resolvedSymbol = await resolveStockSymbolInput(symbol, symbolSuggestions);
+    if (!isValidStockSymbol(resolvedSymbol)) {
+      setError('Enter a valid ticker or company name (e.g. AAPL or Apple).');
       return;
+    }
+
+    if (resolvedSymbol !== symbol) {
+      setSymbol(resolvedSymbol);
     }
 
     setIsSyncingNews(true);
@@ -370,24 +393,24 @@ export default function Analysis() {
     setNewsNotice('');
 
     try {
-      const syncSummary = await syncStockNews([normalizedSymbol], 5);
+      const syncSummary = await syncStockNews([resolvedSymbol], 5);
       const outcome = syncSummary.outcomes?.[0];
-      const fetchedArticles = await fetchStockNews(normalizedSymbol, 5, { includeImportance: true });
+      const fetchedArticles = await fetchStockNews(resolvedSymbol, 5, { includeImportance: true });
 
       if (fetchedArticles.length > 0) {
-        applyFetchedArticles(fetchedArticles, normalizedSymbol);
+        applyFetchedArticles(fetchedArticles, resolvedSymbol);
       } else {
         setNewsArticles([]);
       }
 
       if (outcome) {
         setNewsNotice(
-          `Synced ${normalizedSymbol} (${outcome.status}): ${outcome.fetched_count} fetched, `
+          `Synced ${resolvedSymbol} (${outcome.status}): ${outcome.fetched_count} fetched, `
           + `${outcome.new_articles_inserted} new, ${outcome.articles_classified} classified; `
           + `${syncSummary.pruned_archived} archived.`,
         );
       } else {
-        setNewsNotice(`Sync completed for ${normalizedSymbol}.`);
+        setNewsNotice(`Sync completed for ${resolvedSymbol}.`);
       }
     } catch (err) {
       setError(err.message || 'Failed to sync news.');
@@ -571,18 +594,23 @@ export default function Analysis() {
             <label className="flex flex-col gap-2">
               <span className="font-label-sm text-label-sm text-on-surface-variant uppercase">Ticker</span>
               <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-2">
-                <input
-                  className={`min-w-0 rounded-lg border bg-surface-container-highest px-4 py-3 font-data-mono text-data-mono text-on-surface outline-none focus:border-primary ${symbol && !symbolIsValid ? 'border-error/70' : 'border-outline-variant/40'}`}
-                  maxLength={12}
+                <StockAutocompleteInput
+                  wrapperClassName="relative min-w-0"
+                  className="w-full rounded-lg border border-outline-variant/40 bg-surface-container-highest px-4 py-3 font-data-mono text-data-mono text-on-surface outline-none focus:border-primary"
                   value={symbol}
-                  onChange={(event) => setSymbol(normalizeStockSymbol(event.target.value))}
-                  placeholder="AAPL"
+                  onChange={setSymbol}
+                  onSuggestionsChange={setSymbolSuggestions}
+                  onSelect={(item) => {
+                    setSymbolSuggestions([item]);
+                    void handleFetchNews(item.symbol);
+                  }}
+                  placeholder="AAPL or Apple"
                 />
                 <button
                   className="inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-on-primary hover:bg-primary-fixed transition-colors font-label-sm text-label-sm disabled:opacity-50 disabled:cursor-not-allowed"
                   type="button"
-                  onClick={handleFetchNews}
-                  disabled={isFetchingNews || !symbolIsValid}
+                  onClick={() => void handleFetchNews()}
+                  disabled={isFetchingNews || !hasSymbolInput}
                 >
                   <span className={`material-symbols-outlined text-base ${isFetchingNews ? 'animate-spin' : ''}`}>{isFetchingNews ? 'sync' : 'search'}</span>
                   {isFetchingNews ? 'Searching' : 'Search'}

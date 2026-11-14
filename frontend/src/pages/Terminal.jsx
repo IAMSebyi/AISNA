@@ -7,13 +7,15 @@ import {
 } from '../services/analysisArchiveStorage';
 import { FAVORITES_CHANGED_EVENT, getFavoriteTickers } from '../services/favoritesStorage';
 import { getSearchHistory } from '../services/searchHistoryStorage';
-import { fetchStockNews, isValidStockSymbol, normalizeStockSymbol } from '../services/stocksApi';
+import { fetchStockNews, isValidStockSymbol, resolveStockSymbolInput } from '../services/stocksApi';
+import StockAutocompleteInput from '../components/StockAutocompleteInput';
 
 const MAG7_TICKERS = ['AAPL', 'MSFT', 'NVDA', 'GOOGL', 'AMZN', 'META', 'TSLA'];
 
 export default function Terminal() {
   const navigate = useNavigate();
   const [searchSymbol, setSearchSymbol] = useState('');
+  const [searchSuggestions, setSearchSuggestions] = useState([]);
   const [searchError, setSearchError] = useState('');
   const [savedAnalyses, setSavedAnalyses] = useState(() => getSavedAnalyses());
   const [favoriteTickers, setFavoriteTickers] = useState(() => getFavoriteTickers());
@@ -74,16 +76,16 @@ export default function Terminal() {
     };
   }, [featuredTickers]);
 
-  const handleSearch = (event) => {
+  const handleSearch = async (event) => {
     event.preventDefault();
-    const normalizedSymbol = normalizeStockSymbol(searchSymbol);
+    const resolvedSymbol = await resolveStockSymbolInput(searchSymbol, searchSuggestions);
 
-    if (!isValidStockSymbol(normalizedSymbol)) {
-      setSearchError('Enter a valid ticker using letters, numbers, dots, or hyphens.');
+    if (!isValidStockSymbol(resolvedSymbol)) {
+      setSearchError('Enter a valid ticker or company name (e.g. AAPL or Apple).');
       return;
     }
 
-    navigate(`/analysis?symbol=${encodeURIComponent(normalizedSymbol)}`);
+    navigate(`/analysis?symbol=${encodeURIComponent(resolvedSymbol)}`);
   };
 
   return (
@@ -102,17 +104,23 @@ export default function Terminal() {
             <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
               <span className="material-symbols-outlined text-outline">search</span>
             </div>
-            <input
+            <StockAutocompleteInput
+              ariaLabel="Search stock ticker or company name"
               autoFocus
               className={`block w-full pl-10 pr-12 py-3 border rounded-lg leading-5 bg-surface-container-highest text-on-surface placeholder-outline focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary font-data-mono text-data-mono transition-colors ${searchError ? 'border-error/70' : 'border-outline/30'}`}
-              maxLength={12}
-              onChange={(event) => {
-                setSearchSymbol(normalizeStockSymbol(event.target.value));
+              onChange={(nextValue) => {
+                setSearchSymbol(nextValue);
                 setSearchError('');
               }}
-              placeholder="ENTER TICKER"
-              type="text"
+              onSelect={(item) => {
+                setSearchError('');
+                navigate(`/analysis?symbol=${encodeURIComponent(item.symbol)}`);
+              }}
+              onSuggestionsChange={setSearchSuggestions}
+              placeholder="TICKER OR COMPANY (E.G. AAPL, APPLE)"
+              trailingSlot={null}
               value={searchSymbol}
+              wrapperClassName="w-full"
             />
             <button
               className="absolute inset-y-0 right-0 pr-3 flex items-center text-on-surface-variant hover:text-primary"

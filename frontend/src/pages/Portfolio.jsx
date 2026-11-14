@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { getTransactions, addTransaction, deleteTransaction, syncPortfolioFromBackend, PORTFOLIO_CHANGED_EVENT } from '../services/portfolioStorage';
 import { getSavedAnalyses, syncAnalysisArchiveFromBackend, ANALYSIS_ARCHIVE_CHANGED_EVENT } from '../services/analysisArchiveStorage';
 import { getFavoriteTickers, FAVORITES_CHANGED_EVENT, removeFavoriteTicker } from '../services/favoritesStorage';
-import { fetchMarketSnapshot, isValidStockSymbol, normalizeStockSymbol } from '../services/stocksApi';
+import { fetchMarketSnapshot, isValidStockSymbol, resolveStockSymbolInput } from '../services/stocksApi';
+import StockAutocompleteInput from '../components/StockAutocompleteInput';
 import { analyzePortfolioReport } from '../services/analysisApi';
 
 const ADVISOR_REPORT_KEY = 'aisna.portfolio.advisorReport';
@@ -22,6 +23,7 @@ export default function Portfolio() {
 
   // Form states
   const [formSymbol, setFormSymbol] = useState('');
+  const [formSymbolSuggestions, setFormSymbolSuggestions] = useState([]);
   const [formShares, setFormShares] = useState('');
   const [formPrice, setFormPrice] = useState('');
   const [formDate, setFormDate] = useState(() => new Date().toISOString().split('T')[0]);
@@ -159,9 +161,9 @@ export default function Portfolio() {
     setFormError('');
     setIsAdding(true);
 
-    const normSymbol = normalizeStockSymbol(formSymbol);
+    const normSymbol = await resolveStockSymbolInput(formSymbol, formSymbolSuggestions);
     if (!isValidStockSymbol(normSymbol)) {
-      setFormError('Invalid ticker symbol format.');
+      setFormError('Enter a valid ticker or company name.');
       setIsAdding(false);
       return;
     }
@@ -378,14 +380,14 @@ export default function Portfolio() {
               <div className="grid grid-cols-1 md:grid-cols-4 gap-md">
                 <label className="flex flex-col gap-2">
                   <span className="font-label-sm text-label-sm text-on-surface-variant uppercase">Ticker</span>
-                  <input
-                    className="rounded-lg border border-outline-variant/40 bg-surface-container-highest px-3 py-2 text-on-surface outline-none focus:border-primary font-data-mono"
-                    maxLength={12}
-                    onChange={(event) => setFormSymbol(normalizeStockSymbol(event.target.value))}
-                    placeholder="e.g. AAPL"
-                    type="text"
-                    value={formSymbol}
+                  <StockAutocompleteInput
+                    className="w-full rounded-lg border border-outline-variant/40 bg-surface-container-highest px-3 py-2 text-on-surface outline-none focus:border-primary font-data-mono"
+                    onChange={setFormSymbol}
+                    onSuggestionsChange={setFormSymbolSuggestions}
+                    placeholder="e.g. AAPL or Apple"
                     required
+                    trailingSlot={null}
+                    value={formSymbol}
                   />
                 </label>
                 <label className="flex flex-col gap-2">
