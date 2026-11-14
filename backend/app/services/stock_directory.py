@@ -2,6 +2,7 @@ import asyncio
 import logging
 import re
 import time
+import unicodedata
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -165,7 +166,9 @@ _POPULAR_ORDER = {
 
 def normalize_search_text(text: str) -> str:
     """Normalize company names and aliases for accent/punctuation-insensitive matching."""
-    cleaned = text.lower().replace("'", "").replace("\u2019", "")
+    decomposed = unicodedata.normalize("NFKD", text)
+    ascii_text = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    cleaned = ascii_text.lower().replace("'", "").replace("\u2019", "")
     return re.sub(r"[^a-z0-9]+", " ", cleaned).strip()
 
 

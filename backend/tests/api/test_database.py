@@ -38,8 +38,23 @@ def test_init_database_creates_all_common_tables_idempotently(tmp_path, monkeypa
         "analysis_archive",
         "news_articles",
         "news_sync_state",
+        "stock_directory",
+        "screener_universe",
+        "screener_snapshots",
+        "screener_state",
     }.issubset(tables)
     assert journal_mode.lower() == "wal"
+
+    with sqlite3.connect(resolved) as conn:
+        screener_cols = {
+            row[1] for row in conn.execute("PRAGMA table_info(screener_universe)").fetchall()
+        }
+    assert {
+        "symbol",
+        "priority_score",
+        "consecutive_failures",
+        "next_retry_at",
+    }.issubset(screener_cols)
 
 
 def test_database_path_resolution_and_news_repository_unification(tmp_path, monkeypatch):
@@ -94,4 +109,13 @@ def test_fastapi_lifespan_initializes_database_on_startup(tmp_path, monkeypatch)
                 "SELECT name FROM sqlite_master WHERE type='table'"
             ).fetchall()
         }
-    assert {"portfolio_transactions", "analysis_archive", "news_articles", "news_sync_state"}.issubset(tables)
+    assert {
+        "portfolio_transactions",
+        "analysis_archive",
+        "news_articles",
+        "news_sync_state",
+        "stock_directory",
+        "screener_universe",
+        "screener_snapshots",
+        "screener_state",
+    }.issubset(tables)
