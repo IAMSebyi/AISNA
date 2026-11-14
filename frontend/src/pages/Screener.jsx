@@ -386,7 +386,7 @@ export default function Screener() {
       )}
 
       {error && (
-        <div className="rounded-lg border border-error/40 bg-error-container/20 p-md text-error font-body-md text-body-md flex items-center gap-2">
+        <div role="alert" className="rounded-lg border border-error/40 bg-error-container/20 p-md text-error font-body-md text-body-md flex items-center gap-2">
           <span aria-hidden="true" className="material-symbols-outlined text-base">error</span>
           <span>{error}</span>
         </div>

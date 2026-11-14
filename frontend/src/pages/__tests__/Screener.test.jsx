@@ -236,4 +236,155 @@ describe('Screener page', () => {
       expect(screen.getByText('50/120 evaluated · 70 queued')).toBeInTheDocument()
     })
   })
+
+  it('sorts rows by all sort modes, handles Discover error without losing rows, and triggers Refresh', async () => {
+    const refreshedResponse = {
+      ...SAMPLE_SCREENER_RESPONSE,
+      universe_total: 90,
+      evaluated_count: 30,
+      pending_in_queue: 60,
+      batch_processed: 25,
+    }
+
+    const fetchMock = vi.fn(async (url, options) => {
+      if (url.startsWith('/api/v1/stocks/screener/discover') && options?.method === 'POST') {
+        return {
+          ok: false,
+          status: 503,
+          json: async () => ({ detail: 'Yahoo Finance rate-limited' }),
+        }
+      }
+      if (url.startsWith('/api/v1/stocks/screener') && url.includes('refresh=true')) {
+        return { ok: true, json: async () => refreshedResponse }
+      }
+      if (url.startsWith('/api/v1/stocks/screener')) {
+        return { ok: true, json: async () => SAMPLE_SCREENER_RESPONSE }
+      }
+      if (url.startsWith('/api/v1/stocks/search')) {
+        return { ok: true, json: async () => [] }
+      }
+      throw new Error(`Unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <MemoryRouter>
+        <Screener />
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('NVDA')).toBeInTheDocument()
+    })
+
+    const getOrderedSymbols = () => {
+      const rows = screen.getAllByRole('row').slice(1)
+      return rows.map((row) => decodeURIComponent(row.querySelector('a')?.getAttribute('href')?.split('symbol=')[1] || ''))
+    }
+
+    // Default upside_desc: RXRX (50.0%) -> NVDA (25.0%) -> JPM (-7.1%)
+    expect(getOrderedSymbols()).toEqual(['RXRX', 'NVDA', 'JPM'])
+
+    const sortSelect = screen.getByLabelText('Sort Screener')
+    fireEvent.change(sortSelect, { target: { value: 'upside_asc' } })
+    expect(getOrderedSymbols()).toEqual(['JPM', 'NVDA', 'RXRX'])
+
+    fireEvent.change(sortSelect, { target: { value: 'market_cap_desc' } })
+    expect(getOrderedSymbols()).toEqual(['NVDA', 'JPM', 'RXRX'])
+
+    fireEvent.change(sortSelect, { target: { value: 'symbol_asc' } })
+    expect(getOrderedSymbols()).toEqual(['JPM', 'NVDA', 'RXRX'])
+
+    fireEvent.change(sortSelect, { target: { value: 'freshness_desc' } })
+    expect(getOrderedSymbols()).toEqual(['RXRX', 'NVDA', 'JPM'])
+
+    // Discover error preserves existing table rows and shows inline error alert
+    fireEvent.click(screen.getByRole('button', { name: /discover \(\+25\)/i }))
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Yahoo Finance rate-limited')
+    })
+    expect(screen.getByText('NVDA')).toBeInTheDocument()
+    expect(screen.getByText('RXRX')).toBeInTheDocument()
+
+    // Refresh button triggers refresh=true and updates status notice
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }))
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent('Refreshed top 25 priority stocks')
+    })
+
+    // Invalid custom ticker shows validation alert without crashing
+    fireEvent.change(screen.getByLabelText('Add custom ticker'), { target: { value: 'BAD TICKER!' } })
+    fireEvent.click(screen.getByRole('button', { name: /^add$/i }))
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/valid ticker or company name/i)
+    })
+  })
+
+  it('triggers targeted discovery from the empty-state Discover Matching Stocks (+25) CTA', async () => {
+    const smallTechResponse = {
+      ...SAMPLE_SCREENER_RESPONSE,
+      items: [
+        {
+          symbol: 'DOCN',
+          name: 'DigitalOcean Holdings',
+          sector: 'Technology',
+          market_cap: 1500000000,
+          market_cap_tier: 'Small',
+          current_price: 30.0,
+          target_mean: 39.0,
+          target_median: 39.0,
+          target_low: 32.0,
+          target_high: 45.0,
+          upside_percent: 30.0,
+          target_spread_percent: 33.3,
+          analyst_count: 11,
+          latest_rating_date: '2026-11-12',
+          rating_age_days: 2.0,
+          freshness_weight: 1.0,
+          signal: 'speculative_upside',
+          risk_note: 'Small-cap stock with +30.0% implied upside.',
+        },
+      ],
+      universe_total: 95,
+      evaluated_count: 35,
+      pending_in_queue: 60,
+      batch_processed: 25,
+      discovered_count: 14,
+    }
+
+    const fetchMock = vi.fn(async (url, options) => {
+      if (url.startsWith('/api/v1/stocks/screener/discover') && options?.method === 'POST') {
+        expect(url).toContain('target_sector=Technology')
+        expect(url).toContain('target_market_cap=Small')
+        return { ok: true, json: async () => smallTechResponse }
+      }
+      if (url.startsWith('/api/v1/stocks/screener')) {
+        return { ok: true, json: async () => SAMPLE_SCREENER_RESPONSE }
+      }
+      throw new Error(`Unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <MemoryRouter>
+        <Screener />
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('NVDA')).toBeInTheDocument()
+    })
+
+    // Filter to Technology + Small cap (0 items in SAMPLE_SCREENER_RESPONSE) -> empty state CTA appears
+    fireEvent.click(screen.getByRole('button', { name: 'Technology' }))
+    fireEvent.change(screen.getByLabelText('Market Cap Filter'), { target: { value: 'Small' } })
+    const emptyDiscoverBtn = screen.getByRole('button', { name: /discover matching stocks \(\+25\)/i })
+    expect(emptyDiscoverBtn).toBeInTheDocument()
+
+    fireEvent.click(emptyDiscoverBtn)
+    await waitFor(() => {
+      expect(screen.getByText('DOCN')).toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent('14 new from Yahoo Finance')
+    })
+  })
 })

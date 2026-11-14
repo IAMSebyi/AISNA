@@ -2,7 +2,6 @@ import { useEffect, useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { getTransactions, addTransaction, deleteTransaction, syncPortfolioFromBackend, PORTFOLIO_CHANGED_EVENT } from '../services/portfolioStorage';
 import { getSavedAnalyses, syncAnalysisArchiveFromBackend, ANALYSIS_ARCHIVE_CHANGED_EVENT } from '../services/analysisArchiveStorage';
-import { getFavoriteTickers, FAVORITES_CHANGED_EVENT, removeFavoriteTicker } from '../services/favoritesStorage';
 import { fetchMarketSnapshot, isValidStockSymbol, resolveStockSymbolInput } from '../services/stocksApi';
 import StockAutocompleteInput from '../components/StockAutocompleteInput';
 import { analyzePortfolioReport } from '../services/analysisApi';
@@ -10,8 +9,7 @@ import { analyzePortfolioReport } from '../services/analysisApi';
 const ADVISOR_REPORT_KEY = 'aisna.portfolio.advisorReport';
 
 export default function Portfolio() {
-  // Watchlist and cache states
-  const [favoriteTickers, setFavoriteTickers] = useState(() => getFavoriteTickers());
+  // Archive cache state
   const [savedAnalyses, setSavedAnalyses] = useState(() => getSavedAnalyses());
 
   // Portfolio Simulator states
@@ -45,12 +43,10 @@ export default function Portfolio() {
   // Listen to storage events
   useEffect(() => {
     const handleLocalDataChanged = () => {
-      setFavoriteTickers(getFavoriteTickers());
       setSavedAnalyses(getSavedAnalyses());
       setTransactions(getTransactions());
     };
 
-    window.addEventListener(FAVORITES_CHANGED_EVENT, handleLocalDataChanged);
     window.addEventListener(ANALYSIS_ARCHIVE_CHANGED_EVENT, handleLocalDataChanged);
     window.addEventListener(PORTFOLIO_CHANGED_EVENT, handleLocalDataChanged);
     window.addEventListener('storage', handleLocalDataChanged);
@@ -59,7 +55,6 @@ export default function Portfolio() {
     void syncAnalysisArchiveFromBackend();
 
     return () => {
-      window.removeEventListener(FAVORITES_CHANGED_EVENT, handleLocalDataChanged);
       window.removeEventListener(ANALYSIS_ARCHIVE_CHANGED_EVENT, handleLocalDataChanged);
       window.removeEventListener(PORTFOLIO_CHANGED_EVENT, handleLocalDataChanged);
       window.removeEventListener('storage', handleLocalDataChanged);
@@ -245,11 +240,6 @@ export default function Portfolio() {
     setAdvisorReport(null);
   };
 
-  const handleRemoveFavorite = (symbol) => {
-    removeFavoriteTicker(symbol);
-    setFavoriteTickers(getFavoriteTickers());
-  };
-
   const getSentimentRiskColor = (risk) => {
     const r = String(risk || '').toLowerCase();
     if (r === 'low') return 'text-emerald-300 bg-emerald-400/10 border-emerald-400/30';
@@ -273,6 +263,13 @@ export default function Portfolio() {
             Simulate stock purchases, monitor live values with real price snapshots, and generate AI-driven diversification and risk advisory assessments.
           </p>
         </div>
+        <Link
+          className="inline-flex items-center gap-2 rounded-lg border border-outline-variant/40 bg-surface-container/60 px-4 py-2 font-label-sm text-label-sm text-on-surface-variant hover:text-on-surface hover:border-primary/60 transition-colors self-start lg:self-end"
+          to="/favorites"
+        >
+          <span className="material-symbols-outlined text-base">star</span>
+          Open Favorites Watchlist
+        </Link>
       </header>
 
       {/* Portfolio Metrics Cards */}
@@ -570,34 +567,6 @@ export default function Portfolio() {
                     </div>
                   ))}
                 </div>
-              </div>
-            )}
-          </section>
-
-          {/* Favorite Tickers Panel (Watchlist) */}
-          <section className="glass-panel rounded-xl p-lg flex flex-col gap-md">
-            <div className="flex items-center gap-3">
-              <span className="material-symbols-outlined text-primary">star</span>
-              <h2 className="font-headline-md text-headline-md text-on-surface">Watchlist Favorites</h2>
-            </div>
-            {favoriteTickers.length === 0 ? (
-              <p className="font-body-md text-body-md text-on-surface-variant">Save tickers from the Analysis page.</p>
-            ) : (
-              <div className="flex flex-wrap gap-sm">
-                {favoriteTickers.map((symbol) => (
-                  <div className="flex items-center gap-1 rounded-lg border border-outline-variant/30 bg-surface-container/60 px-3 py-1.5" key={symbol}>
-                    <Link className="font-data-mono text-data-mono hover:underline hover:text-primary text-on-surface" to={`/analysis?symbol=${encodeURIComponent(symbol)}`}>
-                      {symbol}
-                    </Link>
-                    <button
-                      className="text-on-surface-variant hover:text-error transition-colors cursor-pointer"
-                      onClick={() => handleRemoveFavorite(symbol)}
-                      type="button"
-                    >
-                      <span className="material-symbols-outlined text-sm">close</span>
-                    </button>
-                  </div>
-                ))}
               </div>
             )}
           </section>

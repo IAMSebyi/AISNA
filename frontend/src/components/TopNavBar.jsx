@@ -6,7 +6,8 @@ const navItems = [
   { to: '/dashboard', label: 'Dashboard' },
   { to: '/analysis', label: 'Analysis' },
   { to: '/screener', label: 'Screener' },
-  { to: '/portfolio', label: 'Favorites' },
+  { to: '/favorites', label: 'Favorites' },
+  { to: '/portfolio', label: 'Portfolio' },
 ];
 
 export default function TopNavBar() {
