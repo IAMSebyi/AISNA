@@ -142,6 +142,27 @@ describe('StockAutocompleteInput and company resolution', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('shows an informative message when a search returns no public ticker', async () => {
+    const fetchMock = vi.fn(async (url) => {
+      if (url.startsWith('/api/v1/stocks/search')) {
+        return { ok: true, json: async () => [] };
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<ControlledAutocompleteHarness />);
+    const input = screen.getByRole('combobox', { name: 'Company or ticker' });
+    fireEvent.change(input, { target: { value: 'UnknownPrivateCo' } });
+
+    await waitFor(
+      () => {
+        expect(screen.getByRole('status')).toHaveTextContent('No public ticker found for UnknownPrivateCo');
+      },
+      { timeout: 1000 },
+    );
+  });
+
   it('navigates from Terminal when submitting a company name', async () => {
     const fetchMock = vi.fn(async (url) => {
       if (url.startsWith('/api/v1/stocks/search')) {

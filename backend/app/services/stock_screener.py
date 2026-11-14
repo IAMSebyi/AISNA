@@ -25,7 +25,7 @@ from app.services.news_decay import get_current_timestamp
 logger = logging.getLogger(__name__)
 
 SCREENER_CACHE_TTL_SECONDS = 900.0
-MAX_SCREENER_WORKERS = 8
+MAX_SCREENER_WORKERS = 12
 MAX_SCREENER_CUSTOM_SYMBOLS = 40
 MEGA_CAP_MIN = 200_000_000_000.0
 LARGE_CAP_MIN = 10_000_000_000.0
@@ -46,44 +46,84 @@ class UniverseEntry:
 
 
 DEFAULT_SCREENER_UNIVERSE: tuple[UniverseEntry, ...] = (
-    # Technology
+    # Technology (Mega -> Small)
     UniverseEntry("NVDA", "NVIDIA Corp.", "Technology"),
+    UniverseEntry("AAPL", "Apple Inc.", "Technology"),
     UniverseEntry("MSFT", "Microsoft Corp.", "Technology"),
+    UniverseEntry("AVGO", "Broadcom Inc.", "Technology"),
+    UniverseEntry("AMD", "Advanced Micro Devices, Inc.", "Technology"),
+    UniverseEntry("ORCL", "Oracle Corp.", "Technology"),
+    UniverseEntry("CRM", "Salesforce, Inc.", "Technology"),
+    UniverseEntry("ADBE", "Adobe Inc.", "Technology"),
+    UniverseEntry("PLTR", "Palantir Technologies Inc.", "Technology"),
     UniverseEntry("CRWD", "CrowdStrike Holdings", "Technology"),
+    UniverseEntry("SNOW", "Snowflake Inc.", "Technology"),
     UniverseEntry("NET", "Cloudflare Inc.", "Technology"),
     UniverseEntry("DOCN", "DigitalOcean Holdings", "Technology"),
     UniverseEntry("AI", "C3.ai Inc.", "Technology"),
-    # Healthcare
+    # Healthcare (Mega -> Small)
     UniverseEntry("LLY", "Eli Lilly and Co.", "Healthcare"),
+    UniverseEntry("NVO", "Novo Nordisk A/S", "Healthcare"),
     UniverseEntry("UNH", "UnitedHealth Group", "Healthcare"),
+    UniverseEntry("JNJ", "Johnson & Johnson", "Healthcare"),
+    UniverseEntry("ABBV", "AbbVie Inc.", "Healthcare"),
+    UniverseEntry("ISRG", "Intuitive Surgical, Inc.", "Healthcare"),
     UniverseEntry("VRTX", "Vertex Pharmaceuticals", "Healthcare"),
+    UniverseEntry("MRNA", "Moderna, Inc.", "Healthcare"),
     UniverseEntry("HIMS", "Hims & Hers Health", "Healthcare"),
     UniverseEntry("RXRX", "Recursion Pharmaceuticals", "Healthcare"),
-    UniverseEntry("NVAX", "Novavax Inc.", "Healthcare"),
-    # Financial Services
+    # Financial Services (Mega -> Small)
+    UniverseEntry("BRK-B", "Berkshire Hathaway Inc.", "Financial Services"),
     UniverseEntry("JPM", "JPMorgan Chase & Co.", "Financial Services"),
     UniverseEntry("V", "Visa Inc.", "Financial Services"),
+    UniverseEntry("MA", "Mastercard Inc.", "Financial Services"),
+    UniverseEntry("GS", "Goldman Sachs Group, Inc.", "Financial Services"),
+    UniverseEntry("MS", "Morgan Stanley", "Financial Services"),
     UniverseEntry("PYPL", "PayPal Holdings", "Financial Services"),
+    UniverseEntry("COIN", "Coinbase Global, Inc.", "Financial Services"),
     UniverseEntry("SOFI", "SoFi Technologies", "Financial Services"),
     UniverseEntry("UPST", "Upstart Holdings", "Financial Services"),
-    # Consumer Cyclical
+    # Consumer Cyclical (Mega -> Small)
     UniverseEntry("AMZN", "Amazon.com Inc.", "Consumer Cyclical"),
     UniverseEntry("TSLA", "Tesla Inc.", "Consumer Cyclical"),
+    UniverseEntry("HD", "The Home Depot, Inc.", "Consumer Cyclical"),
+    UniverseEntry("MCD", "McDonald's Corp.", "Consumer Cyclical"),
+    UniverseEntry("SBUX", "Starbucks Corp.", "Consumer Cyclical"),
+    UniverseEntry("BKNG", "Booking Holdings Inc.", "Consumer Cyclical"),
+    UniverseEntry("ABNB", "Airbnb, Inc.", "Consumer Cyclical"),
     UniverseEntry("NKE", "NIKE Inc.", "Consumer Cyclical"),
     UniverseEntry("ETSY", "Etsy Inc.", "Consumer Cyclical"),
     UniverseEntry("RIVN", "Rivian Automotive", "Consumer Cyclical"),
-    # Communication Services
+    # Consumer Defensive (Mega & Large)
+    UniverseEntry("WMT", "Walmart Inc.", "Consumer Defensive"),
+    UniverseEntry("COST", "Costco Wholesale Corp.", "Consumer Defensive"),
+    UniverseEntry("PG", "The Procter & Gamble Company", "Consumer Defensive"),
+    UniverseEntry("KO", "The Coca-Cola Company", "Consumer Defensive"),
+    UniverseEntry("PEP", "PepsiCo, Inc.", "Consumer Defensive"),
+    UniverseEntry("TGT", "Target Corp.", "Consumer Defensive"),
+    # Communication Services (Mega -> Small)
     UniverseEntry("GOOGL", "Alphabet Inc.", "Communication Services"),
     UniverseEntry("META", "Meta Platforms Inc.", "Communication Services"),
     UniverseEntry("NFLX", "Netflix Inc.", "Communication Services"),
+    UniverseEntry("DIS", "The Walt Disney Company", "Communication Services"),
+    UniverseEntry("SPOT", "Spotify Technology S.A.", "Communication Services"),
+    UniverseEntry("TMUS", "T-Mobile US, Inc.", "Communication Services"),
+    UniverseEntry("SNAP", "Snap Inc.", "Communication Services"),
     UniverseEntry("ROKU", "Roku Inc.", "Communication Services"),
-    # Industrials
+    # Industrials & Aerospace (Mega -> Small)
+    UniverseEntry("SPCX", "Space Exploration Technologies Corp.", "Industrials"),
     UniverseEntry("GE", "GE Aerospace", "Industrials"),
     UniverseEntry("CAT", "Caterpillar Inc.", "Industrials"),
+    UniverseEntry("BA", "The Boeing Company", "Industrials"),
+    UniverseEntry("LMT", "Lockheed Martin Corp.", "Industrials"),
+    UniverseEntry("UBER", "Uber Technologies, Inc.", "Industrials"),
     UniverseEntry("RKLB", "Rocket Lab USA", "Industrials"),
-    UniverseEntry("JOBY", "Joby Aviation", "Industrials"),
-    # Energy
+    UniverseEntry("ASTS", "AST SpaceMobile, Inc.", "Industrials"),
+    UniverseEntry("LUNR", "Intuitive Machines, Inc.", "Industrials"),
+    # Energy & Renewables (Mega -> Small)
     UniverseEntry("XOM", "Exxon Mobil Corp.", "Energy"),
+    UniverseEntry("CVX", "Chevron Corp.", "Energy"),
+    UniverseEntry("SLB", "SLB (Schlumberger)", "Energy"),
     UniverseEntry("FSLR", "First Solar Inc.", "Energy"),
     UniverseEntry("ENPH", "Enphase Energy", "Energy"),
     UniverseEntry("PLUG", "Plug Power Inc.", "Energy"),

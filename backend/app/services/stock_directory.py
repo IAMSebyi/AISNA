@@ -94,6 +94,7 @@ SEED_DIRECTORY_ENTRIES: tuple[SeedStockEntry, ...] = (
     SeedStockEntry("PG", "The Procter & Gamble Company", ("Procter Gamble", "P&G"), "NYSE", "Consumer Defensive"),
     SeedStockEntry("KO", "The Coca-Cola Company", ("Coca-Cola", "Coca Cola", "Coke"), "NYSE", "Consumer Defensive"),
     SeedStockEntry("PEP", "PepsiCo, Inc.", ("Pepsi", "PepsiCo", "Frito-Lay"), "NASDAQ", "Consumer Defensive"),
+    SeedStockEntry("TGT", "Target Corp.", ("Target",), "NYSE", "Consumer Defensive"),
     # Healthcare & Biotech
     SeedStockEntry("LLY", "Eli Lilly and Company", ("Eli Lilly", "Lilly", "Mounjaro", "Zepbound"), "NYSE", "Healthcare"),
     SeedStockEntry("NVO", "Novo Nordisk A/S", ("Novo Nordisk", "Ozempic", "Wegovy"), "NYSE", "Healthcare"),
@@ -130,19 +131,28 @@ SEED_DIRECTORY_ENTRIES: tuple[SeedStockEntry, ...] = (
     SeedStockEntry("LMT", "Lockheed Martin Corp.", ("Lockheed Martin", "Lockheed"), "NYSE", "Industrials"),
     SeedStockEntry("RTX", "RTX Corp.", ("Raytheon", "RTX"), "NYSE", "Industrials"),
     SeedStockEntry("DE", "Deere & Company", ("John Deere", "Deere"), "NYSE", "Industrials"),
-    SeedStockEntry("RKLB", "Rocket Lab USA, Inc.", ("Rocket Lab",), "NASDAQ", "Industrials"),
+    SeedStockEntry("SPCX", "Space Exploration Technologies Corp.", ("SpaceX", "Starlink", "Falcon 9", "Starship", "Elon Musk"), "NASDAQ", "Industrials"),
+    SeedStockEntry("RKLB", "Rocket Lab USA, Inc.", ("Rocket Lab", "Space Launch"), "NASDAQ", "Industrials"),
+    SeedStockEntry("ASTS", "AST SpaceMobile, Inc.", ("AST SpaceMobile", "SpaceMobile"), "NASDAQ", "Communication Services"),
+    SeedStockEntry("LUNR", "Intuitive Machines, Inc.", ("Intuitive Machines", "Lunar"), "NASDAQ", "Industrials"),
+    SeedStockEntry("PL", "Planet Labs PBC", ("Planet Labs", "Earth Observation"), "NYSE", "Technology"),
+    SeedStockEntry("SATS", "EchoStar Corp.", ("EchoStar", "HughesNet", "Dish"), "NASDAQ", "Communication Services"),
+    SeedStockEntry("DXYZ", "Destiny Tech100 Inc.", ("Destiny Tech100", "Pre-IPO Tech Fund"), "NYSE", "Financial Services"),
     SeedStockEntry("JOBY", "Joby Aviation, Inc.", ("Joby Aviation", "Joby"), "NYSE", "Industrials"),
     # Energy & Renewables
     SeedStockEntry("XOM", "Exxon Mobil Corp.", ("Exxon", "ExxonMobil", "Exxon Mobil"), "NYSE", "Energy"),
     SeedStockEntry("CVX", "Chevron Corp.", ("Chevron",), "NYSE", "Energy"),
+    SeedStockEntry("SLB", "SLB (Schlumberger)", ("SLB", "Schlumberger"), "NYSE", "Energy"),
     SeedStockEntry("FSLR", "First Solar, Inc.", ("First Solar",), "NASDAQ", "Energy"),
     SeedStockEntry("ENPH", "Enphase Energy, Inc.", ("Enphase",), "NASDAQ", "Energy"),
     SeedStockEntry("PLUG", "Plug Power Inc.", ("Plug Power",), "NASDAQ", "Energy"),
-    # Popular Index ETFs
+    # Popular Index & Thematic ETFs
     SeedStockEntry("SPY", "SPDR S&P 500 ETF Trust", ("S&P 500", "SP500", "SPDR"), "NYSE", "ETF"),
     SeedStockEntry("QQQ", "Invesco QQQ Trust (Nasdaq-100)", ("Nasdaq 100", "QQQ", "Invesco"), "NASDAQ", "ETF"),
     SeedStockEntry("VOO", "Vanguard S&P 500 ETF", ("Vanguard S&P 500", "VOO"), "NYSE", "ETF"),
     SeedStockEntry("IWM", "iShares Russell 2000 ETF", ("Russell 2000", "Small Caps ETF"), "NYSE", "ETF"),
+    SeedStockEntry("ARKX", "ARK Space Exploration & Innovation ETF", ("ARK Space", "Space ETF"), "BATS", "ETF"),
+    SeedStockEntry("UFO", "Procure Space ETF", ("Space ETF", "Procure Space"), "NASDAQ", "ETF"),
 )
 
 _POPULAR_ORDER = {
@@ -307,7 +317,7 @@ def search_live_yahoo(
             max_results=limit,
             news_count=0,
             lists_count=0,
-            timeout=2.5,
+            timeout=5.0,
             raise_errors=False,
         )
         quotes = getattr(search_obj, "quotes", None) or []
@@ -356,7 +366,7 @@ async def search_stocks_async(
                 limit=safe_limit,
                 search_factory=search_factory,
             ),
-            timeout=2.5,
+            timeout=5.0,
         )
     except (TimeoutError, *RECOVERABLE_YAHOO_ERRORS):
         return local_results

@@ -48,6 +48,8 @@ def test_search_local_directory_supports_empty_symbol_partial_and_aliases(tmp_pa
     assert search_local_directory("ozempic", limit=5, db_path=db_file)[0].symbol == "NVO"
     assert search_local_directory("mcdonalds", limit=5, db_path=db_file)[0].symbol == "MCD"
     assert search_local_directory("berkshire", limit=5, db_path=db_file)[0].symbol == "BRK-B"
+    assert search_local_directory("spacex", limit=5, db_path=db_file)[0].symbol == "SPCX"
+    assert search_local_directory("starlink", limit=5, db_path=db_file)[0].symbol == "SPCX"
 
 
 def test_search_stocks_async_learns_from_live_yahoo_and_persists_to_sqlite(tmp_path):

@@ -26,6 +26,7 @@ export default function StockAutocompleteInput({
   const [suggestions, setSuggestions] = useState([]);
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [hasCompletedSearch, setHasCompletedSearch] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
 
   const debounceTimerRef = useRef(null);
@@ -55,6 +56,7 @@ export default function StockAutocompleteInput({
   const selectSuggestion = (item) => {
     clearPendingSearch();
     setIsOpen(false);
+    setHasCompletedSearch(false);
     setActiveIndex(-1);
     setIsLoading(false);
     onChange?.(item.symbol);
@@ -66,6 +68,7 @@ export default function StockAutocompleteInput({
     const nextValue = event.target.value;
     onChange?.(nextValue);
     clearPendingSearch();
+    setHasCompletedSearch(false);
 
     const trimmed = nextValue.trim();
     if (!trimmed) {
@@ -91,7 +94,8 @@ export default function StockAutocompleteInput({
           setSuggestions(normalized);
           onSuggestionsChange?.(normalized);
           setActiveIndex(normalized.length > 0 ? 0 : -1);
-          setIsOpen(normalized.length > 0);
+          setHasCompletedSearch(trimmed.length >= 2);
+          setIsOpen(normalized.length > 0 || trimmed.length >= 2);
         })
         .catch(() => {
           if (!mountedRef.current || controller.signal.aborted) {
@@ -99,6 +103,7 @@ export default function StockAutocompleteInput({
           }
           setSuggestions([]);
           onSuggestionsChange?.([]);
+          setHasCompletedSearch(false);
           setIsOpen(false);
           setActiveIndex(-1);
         })
@@ -142,7 +147,7 @@ export default function StockAutocompleteInput({
   };
 
   const handleFocus = () => {
-    if (suggestions.length > 0 && String(value ?? '').trim()) {
+    if ((suggestions.length > 0 || hasCompletedSearch) && String(value ?? '').trim()) {
       setIsOpen(true);
     }
   };
@@ -189,6 +194,17 @@ export default function StockAutocompleteInput({
           <span className="material-symbols-outlined animate-spin text-sm text-outline">sync</span>
         </div>
       ) : null)}
+
+      {isOpen && !isLoading && hasCompletedSearch && suggestions.length === 0 && String(value ?? '').trim().length >= 2 && (
+        <div
+          role="status"
+          className="absolute left-0 right-0 top-full z-50 mt-1.5 rounded-lg border border-outline-variant/40 bg-surface-container-high px-3 py-2.5 text-left text-xs text-on-surface-variant shadow-2xl"
+        >
+          No public ticker found for{' '}
+          <span className="font-data-mono text-on-surface">{String(value ?? '').trim()}</span>
+          . Try searching by full company name or ticker symbol (private companies are not listed).
+        </div>
+      )}
 
       {isOpen && suggestions.length > 0 && (
         <ul
