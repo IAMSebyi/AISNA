@@ -162,4 +162,78 @@ describe('Screener page', () => {
       expect(screen.getByText('AMD')).toBeInTheDocument()
     })
   })
+
+  it('triggers priority-queue discovery via Discover (+25) and shows universe progress', async () => {
+    const expandedResponse = {
+      ...SAMPLE_SCREENER_RESPONSE,
+      items: [
+        ...SAMPLE_SCREENER_RESPONSE.items,
+        {
+          symbol: 'ANET',
+          name: 'Arista Networks',
+          sector: 'Technology',
+          market_cap: 130000000000,
+          market_cap_tier: 'Large',
+          current_price: 95.0,
+          target_mean: 118.0,
+          target_median: 118.0,
+          target_low: 100.0,
+          target_high: 135.0,
+          upside_percent: 24.21,
+          target_spread_percent: 29.7,
+          analyst_count: 26,
+          latest_rating_date: '2026-11-12',
+          rating_age_days: 2.0,
+          freshness_weight: 1.0,
+          signal: 'high_conviction',
+          risk_note: 'Large-cap leader with +24.2% analyst upside.',
+        },
+      ],
+      universe_total: 120,
+      evaluated_count: 50,
+      pending_in_queue: 70,
+      batch_processed: 25,
+      discovered_count: 18,
+    }
+
+    const fetchMock = vi.fn(async (url, options) => {
+      if (url.startsWith('/api/v1/stocks/screener/discover') && options?.method === 'POST') {
+        expect(url).toContain('target_sector=Technology')
+        expect(url).toContain('batch_size=25')
+        return { ok: true, json: async () => expandedResponse }
+      }
+      if (url.startsWith('/api/v1/stocks/screener')) {
+        return {
+          ok: true,
+          json: async () => ({
+            ...SAMPLE_SCREENER_RESPONSE,
+            universe_total: 102,
+            evaluated_count: 25,
+            pending_in_queue: 77,
+          }),
+        }
+      }
+      throw new Error(`Unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <MemoryRouter>
+        <Screener />
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('25/102 evaluated · 77 queued')).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Technology' }))
+    fireEvent.click(screen.getByRole('button', { name: /discover \(\+25\)/i }))
+
+    await waitFor(() => {
+      expect(screen.getByText('ANET')).toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent('Evaluated +25 queued stocks (18 new from Yahoo Finance)')
+      expect(screen.getByText('50/120 evaluated · 70 queued')).toBeInTheDocument()
+    })
+  })
 })

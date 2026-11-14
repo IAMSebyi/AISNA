@@ -84,6 +84,7 @@ export function fetchStockScreener(options = {}) {
     symbols = [],
     extraSymbols = [],
     refresh = false,
+    batchSize = null,
   } = options;
 
   const params = new URLSearchParams();
@@ -111,11 +112,50 @@ export function fetchStockScreener(options = {}) {
   if (refresh) {
     params.set('refresh', 'true');
   }
+  if (typeof batchSize === 'number' && batchSize > 0) {
+    params.set('batch_size', String(batchSize));
+  }
 
   return requestStockJson(
     `${API_BASE}/screener?${params.toString()}`,
     null,
     'Screener data is currently unavailable. Please try again shortly.',
+  );
+}
+
+export async function discoverScreenerStocks(options = {}) {
+  const {
+    targetSector = '',
+    targetMarketCap = '',
+    sortBy = 'upside_desc',
+    extraSymbols = [],
+    batchSize = 25,
+  } = options;
+
+  const params = new URLSearchParams();
+  if (targetSector && targetSector !== 'All') {
+    params.set('target_sector', targetSector);
+  }
+  if (targetMarketCap && targetMarketCap !== 'All') {
+    params.set('target_market_cap', targetMarketCap);
+  }
+  if (sortBy) {
+    params.set('sort_by', sortBy);
+  }
+  const normalizedExtra = Array.isArray(extraSymbols)
+    ? extraSymbols.map(normalizeStockSymbol).filter(Boolean)
+    : [];
+  if (normalizedExtra.length > 0) {
+    params.set('extra_symbols', normalizedExtra.join(','));
+  }
+  if (typeof batchSize === 'number' && batchSize > 0) {
+    params.set('batch_size', String(batchSize));
+  }
+
+  return requestStockJson(
+    `${API_BASE}/screener/discover?${params.toString()}`,
+    { method: 'POST' },
+    'Screener discovery is currently unavailable. Please try again shortly.',
   );
 }
 

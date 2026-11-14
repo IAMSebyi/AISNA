@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  discoverScreenerStocks,
   fetchStockScreener,
   isValidStockSymbol,
   resolveStockSymbolInput,
@@ -69,6 +70,11 @@ export default function Screener() {
     available_market_caps: [],
     generated_at: '',
     cached: false,
+    universe_total: 0,
+    evaluated_count: 0,
+    pending_in_queue: 0,
+    batch_processed: 0,
+    discovered_count: 0,
   });
   const [selectedSector, setSelectedSector] = useState('All');
   const [selectedMarketCap, setSelectedMarketCap] = useState('All');
@@ -76,7 +82,9 @@ export default function Screener() {
   const [customTickerInput, setCustomTickerInput] = useState('');
   const [extraSymbols, setExtraSymbols] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isDiscovering, setIsDiscovering] = useState(false);
   const [error, setError] = useState('');
+  const [statusNotice, setStatusNotice] = useState('');
 
   const applyScreenerResponse = (response) => {
     setScreenerData({
@@ -85,6 +93,11 @@ export default function Screener() {
       available_market_caps: Array.isArray(response?.available_market_caps) ? response.available_market_caps : [],
       generated_at: response?.generated_at || '',
       cached: Boolean(response?.cached),
+      universe_total: Number(response?.universe_total) || 0,
+      evaluated_count: Number(response?.evaluated_count) || 0,
+      pending_in_queue: Number(response?.pending_in_queue) || 0,
+      batch_processed: Number(response?.batch_processed) || 0,
+      discovered_count: Number(response?.discovered_count) || 0,
     });
   };
 
@@ -120,6 +133,7 @@ export default function Screener() {
   const handleRefresh = async () => {
     setIsLoading(true);
     setError('');
+    setStatusNotice('');
     try {
       const response = await fetchStockScreener({
         sortBy: 'upside_desc',
@@ -127,10 +141,43 @@ export default function Screener() {
         refresh: true,
       });
       applyScreenerResponse(response);
+      if (response?.batch_processed > 0) {
+        setStatusNotice(
+          `Refreshed top ${response.batch_processed} priority stocks (${response.evaluated_count || response.items?.length || 0}/${response.universe_total || response.items?.length || 0} evaluated).`,
+        );
+      }
     } catch (err) {
       setError(err.message || 'Failed to load analyst upside screener.');
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleDiscoverMore = async () => {
+    setIsDiscovering(true);
+    setError('');
+    setStatusNotice('');
+    try {
+      const response = await discoverScreenerStocks({
+        targetSector: selectedSector,
+        targetMarketCap: selectedMarketCap,
+        sortBy: 'upside_desc',
+        extraSymbols,
+        batchSize: 25,
+      });
+      applyScreenerResponse(response);
+      const discovered = Number(response?.discovered_count) || 0;
+      const evaluatedBatch = Number(response?.batch_processed) || 0;
+      const totalEvaluated = Number(response?.evaluated_count) || response?.items?.length || 0;
+      const totalUniverse = Number(response?.universe_total) || totalEvaluated;
+      const queued = Number(response?.pending_in_queue) || 0;
+      setStatusNotice(
+        `Evaluated +${evaluatedBatch} queued stocks (${discovered} new from Yahoo Finance). ${totalEvaluated}/${totalUniverse} active (${queued} queued).`,
+      );
+    } catch (err) {
+      setError(err.message || 'Failed to discover additional screener stocks.');
+    } finally {
+      setIsDiscovering(false);
     }
   };
 
@@ -228,9 +275,19 @@ export default function Screener() {
           </form>
 
           <button
+            className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-primary hover:bg-primary/20 transition-colors font-label-sm text-label-sm disabled:opacity-50 cursor-pointer"
+            type="button"
+            disabled={isLoading || isDiscovering}
+            onClick={handleDiscoverMore}
+          >
+            <span aria-hidden="true" className={`material-symbols-outlined text-base ${isDiscovering ? 'animate-spin' : ''}`}>travel_explore</span>
+            {isDiscovering ? 'Discovering' : 'Discover (+25)'}
+          </button>
+
+          <button
             className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-on-primary hover:bg-primary-fixed transition-colors font-label-sm text-label-sm disabled:opacity-50 cursor-pointer"
             type="button"
-            disabled={isLoading}
+            disabled={isLoading || isDiscovering}
             onClick={handleRefresh}
           >
             <span aria-hidden="true" className={`material-symbols-outlined text-base ${isLoading ? 'animate-spin' : ''}`}>refresh</span>
@@ -240,7 +297,11 @@ export default function Screener() {
       </header>
 
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-md">
-        <SummaryCard label="Stocks Shown" value={String(summaryStats.count)} />
+        <SummaryCard
+          label="Stocks Shown"
+          value={String(summaryStats.count)}
+          subtext={screenerData.universe_total > 0 ? `${screenerData.evaluated_count}/${screenerData.universe_total} evaluated · ${screenerData.pending_in_queue} queued` : ''}
+        />
         <SummaryCard
           label="Average Upside"
           value={summaryStats.avgUpside === null ? 'N/A' : formatPercent(summaryStats.avgUpside)}
@@ -317,6 +378,13 @@ export default function Screener() {
         </div>
       </section>
 
+      {statusNotice && !error && (
+        <div role="status" className="rounded-lg border border-primary/30 bg-primary/10 px-md py-3 text-primary font-body-md text-body-md flex items-center gap-2">
+          <span aria-hidden="true" className="material-symbols-outlined text-base">travel_explore</span>
+          <span>{statusNotice}</span>
+        </div>
+      )}
+
       {error && (
         <div className="rounded-lg border border-error/40 bg-error-container/20 p-md text-error font-body-md text-body-md flex items-center gap-2">
           <span aria-hidden="true" className="material-symbols-outlined text-base">error</span>
@@ -330,8 +398,17 @@ export default function Screener() {
             Loading live analyst price targets across sectors...
           </div>
         ) : visibleItems.length === 0 ? (
-          <div className="p-xl text-center text-on-surface-variant font-body-md text-body-md">
-            No stocks match the selected sector and market cap filters.
+          <div className="p-xl text-center text-on-surface-variant font-body-md text-body-md flex flex-col items-center gap-3">
+            <span>No stocks match the selected sector and market cap filters yet.</span>
+            <button
+              className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-4 py-2 text-primary hover:bg-primary/20 transition-colors font-label-sm text-label-sm disabled:opacity-50 cursor-pointer"
+              type="button"
+              disabled={isLoading || isDiscovering}
+              onClick={handleDiscoverMore}
+            >
+              <span aria-hidden="true" className="material-symbols-outlined text-base">travel_explore</span>
+              Discover Matching Stocks (+25)
+            </button>
           </div>
         ) : (
           <div className="overflow-x-auto">
