@@ -14,6 +14,7 @@ class NewsReportRequest(BaseModel):
     articles: list[NewsArticleForSummary] = Field(..., min_length=1)
     max_key_points: int = Field(default=5, ge=1, le=10)
     risk_profile: str = Field(default="Balanced", pattern="^(Conservative|Balanced|Aggressive)$")
+    use_price_targets: bool = True
 
     @field_validator("symbol")
     @classmethod

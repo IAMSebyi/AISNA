@@ -1202,6 +1202,13 @@ function RecommendationPanel({ sentiment }) {
 
   const recommendation = sentiment.recommendation;
   const style = recommendationStyles[recommendation.action] || recommendationStyles.Hold;
+  const targets = recommendation.price_target_context;
+  const hasNewsScore = typeof recommendation.news_score === 'number';
+  const hasValuationScore = typeof recommendation.valuation_score === 'number';
+  const targetValue = targets ? (targets.target_mean ?? targets.target_median) : null;
+  const targetLabel = targets?.target_mean != null ? 'Analyst Mean Target' : 'Analyst Median Target';
+  const upsideValue = targets?.upside_percent;
+  const upsidePositive = typeof upsideValue === 'number' && upsideValue >= 0;
 
   return (
     <section className="glass-panel rounded-xl p-lg flex flex-col gap-md">
@@ -1215,10 +1222,60 @@ function RecommendationPanel({ sentiment }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-md">
+      <div className={`grid grid-cols-1 gap-md ${hasValuationScore ? 'md:grid-cols-4' : 'md:grid-cols-2'}`}>
         <Metric label="Score" value={recommendation.score} />
         <Metric label="Confidence" value={`${Math.round(recommendation.confidence * 100)}%`} />
+        {hasNewsScore && hasValuationScore && (
+          <>
+            <Metric label="News Score" value={recommendation.news_score} />
+            <Metric label="Target Score" value={recommendation.valuation_score} />
+          </>
+        )}
       </div>
+
+      {targets && (
+        <div className="rounded-lg border border-outline-variant/20 bg-surface-container/60 p-md flex flex-col gap-sm">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span aria-hidden="true" className="material-symbols-outlined text-primary text-base">track_changes</span>
+              <h3 className="font-label-sm text-label-sm text-on-surface uppercase">Analyst Target Context</h3>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 font-data-mono text-[11px] text-on-surface-variant">
+              <span>
+                {targets.latest_rating_date ? `Rated ${targets.latest_rating_date}` : 'Rating date unverified'}
+              </span>
+              <span>- Freshness: {Math.round(targets.freshness_weight * 100)}%</span>
+              {targets.is_stale_vs_news && (
+                <span className="inline-flex rounded border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-amber-300">
+                  Predates recent news - discounted
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-sm">
+            <div className="rounded border border-outline-variant/20 bg-surface-container-highest/40 p-sm">
+              <div className="font-label-sm text-[11px] text-on-surface-variant uppercase">Current Price</div>
+              <div className="font-data-mono text-body-lg text-on-surface mt-1">{formatPrice(targets.current_price)}</div>
+            </div>
+            <div className="rounded border border-outline-variant/20 bg-surface-container-highest/40 p-sm">
+              <div className="font-label-sm text-[11px] text-on-surface-variant uppercase">{targetLabel}</div>
+              <div className="font-data-mono text-body-lg text-on-surface mt-1">{formatPrice(targetValue)}</div>
+              {targets.target_low != null && targets.target_high != null && (
+                <div className="font-data-mono text-[11px] text-on-surface-variant mt-0.5">
+                  Range: {formatPrice(targets.target_low)} - {formatPrice(targets.target_high)}
+                </div>
+              )}
+            </div>
+            <div className="rounded border border-outline-variant/20 bg-surface-container-highest/40 p-sm">
+              <div className="font-label-sm text-[11px] text-on-surface-variant uppercase">Implied Upside</div>
+              <div className={`font-data-mono text-body-lg mt-1 ${upsidePositive ? 'text-emerald-300' : 'text-red-300'}`}>
+                {formatUpside(upsideValue)}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <p className="font-body-md text-body-md text-on-surface-variant">{recommendation.reasoning}</p>
 
@@ -1232,6 +1289,16 @@ function RecommendationPanel({ sentiment }) {
       </div>
     </section>
   );
+}
+
+function formatPrice(value) {
+  return typeof value === 'number' && Number.isFinite(value) ? `$${value.toFixed(2)}` : 'N/A';
+}
+
+function formatUpside(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 'N/A';
+  const sign = value >= 0 ? '+' : '';
+  return `${sign}${value.toFixed(1)}%`;
 }
 
 function SummaryPanel({ summary }) {

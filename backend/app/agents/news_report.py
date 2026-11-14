@@ -127,10 +127,13 @@ class NewsReportAgent(BaseAgent[NewsReportRequest, NewsReportAgentResult]):
 
         return report
 
+    def extract_relevant_articles(self, agent_input: NewsReportRequest) -> list[NewsArticleForSummary]:
+        """Return relevant articles in 1-based analysis order."""
+        return self._filter_relevant_articles(agent_input.symbol.upper(), agent_input.articles)
+
     def extract_article_weights(self, agent_input: NewsReportRequest) -> dict[int, float]:
         """Return 1-based article weights for relevant articles when importance metadata is supplied."""
-        symbol = agent_input.symbol.upper()
-        relevant_articles = self._filter_relevant_articles(symbol, agent_input.articles)
+        relevant_articles = self.extract_relevant_articles(agent_input)
         weights: dict[int, float] = {}
         for index, article in enumerate(relevant_articles, start=1):
             if article.effective_weight is not None:

@@ -239,9 +239,9 @@ sequenceDiagram
     Agent-->>BE: NewsReportAgentResult (Summary + Sentiment)
     deactivate Agent
 
-    BE->>Recs: generate_recommendation(sentiment, article_weights)
+    BE->>Recs: generate_recommendation(sentiment, article_weights, price_targets)
     activate Recs
-    Recs-->>BE: Weighted Recommendation (Buy/Hold/Sell & Reason)
+    Recs-->>BE: Weighted + Target-Adjusted Recommendation (Buy/Hold/Sell)
     deactivate Recs
 
     BE-->>FE: NewsReportResult (Summary, Sentiment, Recommendation)
@@ -328,7 +328,7 @@ Frontend runs at `http://localhost:5173`.
 
 ### AI Agent Endpoints
 
-- `POST /api/v1/analysis/news-report` — generates a structured summary and sentiment analysis from one OpenAI call, then applies importance-weighted deterministic logic for the Buy / Hold / Sell recommendation (supports `Conservative`, `Balanced`, `Aggressive` risk profiles)
+- `POST /api/v1/analysis/news-report` — generates a structured summary and sentiment analysis from one OpenAI call, fetches `yfinance` analyst target upside & rating recency in parallel, and applies importance-weighted + staleness-aware deterministic logic for the Buy / Hold / Sell recommendation (supports `Conservative`, `Balanced`, `Aggressive` risk profiles)
 - `POST /api/v1/analysis/portfolio-report` — accepts portfolio holdings and returns diversification score, collective sentiment risk, summary, and advisory notes
 
 ### Persistence CRUD (SQLite)

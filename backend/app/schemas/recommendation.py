@@ -5,6 +5,21 @@ from pydantic import BaseModel, ConfigDict, Field
 RecommendationLabel = Literal["Buy", "Hold", "Sell"]
 
 
+class AnalystPriceTargets(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_price: float = Field(..., gt=0)
+    target_mean: float | None = Field(default=None, gt=0)
+    target_median: float | None = Field(default=None, gt=0)
+    target_low: float | None = Field(default=None, gt=0)
+    target_high: float | None = Field(default=None, gt=0)
+    upside_percent: float
+    latest_rating_date: str | None = None
+    rating_age_days: float | None = Field(default=None, ge=0.0)
+    freshness_weight: float = Field(default=1.0, ge=0.0, le=1.0)
+    is_stale_vs_news: bool = False
+
+
 class RecommendationResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -13,3 +28,6 @@ class RecommendationResult(BaseModel):
     score: float = Field(..., ge=-1.0, le=1.0)
     reasoning: str
     factors: list[str]
+    news_score: float | None = Field(default=None, ge=-1.0, le=1.0)
+    valuation_score: float | None = Field(default=None, ge=-1.0, le=1.0)
+    price_target_context: AnalystPriceTargets | None = None

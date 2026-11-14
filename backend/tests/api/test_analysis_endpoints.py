@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from app.api.v1.endpoints import analysis
@@ -5,9 +6,18 @@ from app.main import app
 from app.schemas.news_report import NewsReportAgentResult
 from app.schemas.news_sentiment import NewsSentimentResult
 from app.schemas.news_summary import NewsSummaryResult
+from app.schemas.recommendation import AnalystPriceTargets
 from app.services.llm import LLMConfigurationError, LLMServiceError
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def isolate_price_targets(monkeypatch):
+    async def _no_targets(_symbol: str):
+        return None
+
+    monkeypatch.setattr(analysis, "get_analyst_price_targets", _no_targets)
 
 
 def sample_article() -> dict:
@@ -236,4 +246,63 @@ def test_news_report_endpoint_rejects_invalid_risk_profile():
         },
     )
     assert response.status_code == 422
+
+
+def test_news_report_endpoint_integrates_price_targets_and_tempers_action(monkeypatch):
+    install_agent(monkeypatch, NewsReportAgentStub())
+
+    async def _overvalued_targets(_symbol: str):
+        return AnalystPriceTargets(
+            current_price=240.0,
+            target_mean=180.0,
+            target_low=150.0,
+            target_high=210.0,
+            upside_percent=-25.0,
+            latest_rating_date="2026-11-12",
+            rating_age_days=2.0,
+            freshness_weight=1.0,
+        )
+
+    monkeypatch.setattr(analysis, "get_analyst_price_targets", _overvalued_targets)
+
+    response = client.post(
+        "/api/v1/analysis/news-report",
+        json={
+            "symbol": "AAPL",
+            "articles": [sample_article()],
+        },
+    )
+
+    assert response.status_code == 200
+    rec = response.json()["recommendation"]
+    assert rec["action"] == "Hold"
+    assert rec["news_score"] == 0.928
+    assert rec["valuation_score"] == -0.833
+    assert rec["price_target_context"]["upside_percent"] == -25.0
+    assert rec["price_target_context"]["current_price"] == 240.0
+
+
+def test_news_report_endpoint_skips_price_targets_when_disabled(monkeypatch):
+    install_agent(monkeypatch, NewsReportAgentStub())
+
+    async def _unexpected_call(_symbol: str):
+        raise AssertionError("get_analyst_price_targets should not be called when disabled")
+
+    monkeypatch.setattr(analysis, "get_analyst_price_targets", _unexpected_call)
+
+    response = client.post(
+        "/api/v1/analysis/news-report",
+        json={
+            "symbol": "AAPL",
+            "articles": [sample_article()],
+            "use_price_targets": False,
+        },
+    )
+
+    assert response.status_code == 200
+    rec = response.json()["recommendation"]
+    assert rec["action"] == "Buy"
+    assert rec["price_target_context"] is None
+    assert rec["valuation_score"] is None
+
 
