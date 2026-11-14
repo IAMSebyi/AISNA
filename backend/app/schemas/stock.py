@@ -98,6 +98,11 @@ class StockScreenerResponse(BaseModel):
         default_factory=lambda: datetime.now(timezone(timedelta(0)))
     )
     cached: bool = False
+    universe_total: int = 0
+    evaluated_count: int = 0
+    pending_in_queue: int = 0
+    batch_processed: int = 0
+    discovered_count: int = 0
 
 
 class StockSearchResult(BaseModel):

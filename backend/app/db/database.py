@@ -93,6 +93,40 @@ CREATE TABLE IF NOT EXISTS stock_directory (
 
 CREATE INDEX IF NOT EXISTS idx_stock_directory_name
     ON stock_directory (name);
+
+CREATE TABLE IF NOT EXISTS screener_universe (
+    symbol TEXT PRIMARY KEY,
+    fallback_name TEXT NOT NULL DEFAULT '',
+    fallback_sector TEXT NOT NULL DEFAULT 'Other',
+    market_cap_tier TEXT NOT NULL DEFAULT 'Unknown',
+    source TEXT NOT NULL DEFAULT 'core',
+    priority_score REAL NOT NULL DEFAULT 50.0,
+    last_refreshed_at REAL,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    next_retry_at REAL NOT NULL DEFAULT 0.0,
+    created_at REAL NOT NULL DEFAULT 0.0
+);
+
+CREATE INDEX IF NOT EXISTS idx_screener_universe_queue
+    ON screener_universe (next_retry_at, last_refreshed_at, priority_score DESC);
+
+CREATE TABLE IF NOT EXISTS screener_snapshots (
+    symbol TEXT PRIMARY KEY,
+    sector TEXT NOT NULL DEFAULT 'Other',
+    market_cap_tier TEXT NOT NULL DEFAULT 'Unknown',
+    upside_percent REAL NOT NULL DEFAULT 0.0,
+    freshness_weight REAL NOT NULL DEFAULT 1.0,
+    item_json TEXT NOT NULL,
+    updated_at REAL NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_screener_snapshots_filters
+    ON screener_snapshots (sector, market_cap_tier, upside_percent DESC);
+
+CREATE TABLE IF NOT EXISTS screener_state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 COMMON_SCHEMA_SQL = f"{NEWS_SCHEMA_SQL}\n{PERSISTENCE_SCHEMA_SQL}"

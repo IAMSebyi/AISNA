@@ -31,7 +31,11 @@ from app.services.news_providers import (
     map_alpha_vantage_article,
 )
 from app.services.stock_directory import search_stocks_async
-from app.services.stock_screener import get_screener_stocks_async
+from app.services.stock_screener import (
+    DEFAULT_SCREENER_BATCH_SIZE,
+    MAX_SCREENER_BATCH_SIZE,
+    get_screener_stocks_async,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +97,10 @@ async def get_screener_data(
     market_cap_tier: MarketCapTier | None,
     sort_by: str,
     refresh: bool,
+    expand: bool = False,
+    batch_size: int = DEFAULT_SCREENER_BATCH_SIZE,
+    target_sector: str | None = None,
+    target_market_cap: MarketCapTier | None = None,
 ) -> StockScreenerResponse:
     """Resolve analyst-upside screener data (isolated helper for testability)."""
     return await get_screener_stocks_async(
@@ -100,8 +108,12 @@ async def get_screener_data(
         extra_symbols=extra_symbols,
         sector=sector,
         market_cap_tier=market_cap_tier,
+        target_sector=target_sector,
+        target_market_cap=target_market_cap,
         sort_by=sort_by,
         refresh=refresh,
+        expand=expand,
+        batch_size=batch_size,
     )
 
 
@@ -128,6 +140,10 @@ async def get_stock_screener(
     symbols: str | None = Query(default=None, max_length=500),
     extra_symbols: str | None = Query(default=None, max_length=200),
     refresh: bool = False,
+    expand: bool = False,
+    batch_size: int = Query(
+        default=DEFAULT_SCREENER_BATCH_SIZE, ge=1, le=MAX_SCREENER_BATCH_SIZE
+    ),
 ):
     parsed_symbols = _parse_optional_symbol_csv(symbols)
     parsed_extra = _parse_optional_symbol_csv(extra_symbols)
@@ -138,6 +154,40 @@ async def get_stock_screener(
         market_cap_tier=market_cap,
         sort_by=sort_by,
         refresh=refresh,
+        expand=expand,
+        batch_size=batch_size,
+    )
+
+
+@router.post("/screener/discover", response_model=StockScreenerResponse)
+async def discover_more_screener_stocks(
+    target_sector: str | None = Query(default=None, max_length=64),
+    target_market_cap: MarketCapTier | None = None,
+    sort_by: Literal[
+        "upside_desc",
+        "upside_asc",
+        "market_cap_desc",
+        "freshness_desc",
+        "symbol_asc",
+    ] = "upside_desc",
+    extra_symbols: str | None = Query(default=None, max_length=200),
+    batch_size: int = Query(
+        default=DEFAULT_SCREENER_BATCH_SIZE, ge=1, le=MAX_SCREENER_BATCH_SIZE
+    ),
+):
+    """Run Yahoo screener discovery and evaluate the next top-K priority-queue batch."""
+    parsed_extra = _parse_optional_symbol_csv(extra_symbols)
+    return await get_screener_data(
+        symbols=None,
+        extra_symbols=parsed_extra,
+        sector=None,
+        market_cap_tier=None,
+        target_sector=target_sector,
+        target_market_cap=target_market_cap,
+        sort_by=sort_by,
+        refresh=False,
+        expand=True,
+        batch_size=batch_size,
     )
 
 
