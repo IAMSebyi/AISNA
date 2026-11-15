@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ANALYSIS_ARCHIVE_CHANGED_EVENT,
   clearSavedAnalyses,
@@ -21,7 +21,12 @@ import {
 } from '../services/stocksApi';
 import StockAutocompleteInput from '../components/StockAutocompleteInput';
 import StockChart from '../components/StockChart';
-import { getProfile } from '../services/profileStorage';
+import {
+  canRunAnalysis,
+  consumeLocalAnalysisQuota,
+  getProfile,
+  PROFILE_CHANGED_EVENT,
+} from '../services/profileStorage';
 
 const initialArticles = [
   {
@@ -247,17 +252,25 @@ export default function Analysis() {
   const [searchHistory, setSearchHistory] = useState(() => getSearchHistory());
   const [savedAnalyses, setSavedAnalyses] = useState(() => getSavedAnalyses());
   const [activeResultPanel, setActiveResultPanel] = useState('');
+  const [userProfile, setUserProfile] = useState(() => getProfile());
 
   useEffect(() => {
     const refreshArchive = () => {
       setSavedAnalyses(getSavedAnalyses());
     };
+    const refreshProfile = () => {
+      setUserProfile(getProfile());
+    };
     window.addEventListener(ANALYSIS_ARCHIVE_CHANGED_EVENT, refreshArchive);
+    window.addEventListener(PROFILE_CHANGED_EVENT, refreshProfile);
     window.addEventListener('storage', refreshArchive);
+    window.addEventListener('storage', refreshProfile);
     void syncAnalysisArchiveFromBackend();
     return () => {
       window.removeEventListener(ANALYSIS_ARCHIVE_CHANGED_EVENT, refreshArchive);
+      window.removeEventListener(PROFILE_CHANGED_EVENT, refreshProfile);
       window.removeEventListener('storage', refreshArchive);
+      window.removeEventListener('storage', refreshProfile);
     };
   }, []);
 
@@ -522,6 +535,13 @@ export default function Analysis() {
       return;
     }
 
+    if (!canRunAnalysis(activeProfile)) {
+      setError(
+        `Monthly analysis limit reached (${activeProfile.analysesUsed}/${activeProfile.monthlyLimit} on ${activeProfile.planName} plan). Upgrade your plan in Billing to run more analyses.`,
+      );
+      return;
+    }
+
     setIsLoading(true);
 
     const payload = {
@@ -534,6 +554,8 @@ export default function Analysis() {
     try {
       const report = await analyzeNewsReport(payload);
       applyReport(report);
+      const updatedProfile = consumeLocalAnalysisQuota();
+      setUserProfile(updatedProfile);
       saveAnalysisRecord({
         symbol: normalizedSymbol,
         articles: payloadArticles,
@@ -644,6 +666,25 @@ export default function Analysis() {
               onLoad={handleLoadSavedAnalysis}
               onRemove={handleRemoveSavedAnalysis}
             />
+
+            <div
+              className={`rounded-lg border p-sm flex items-center justify-between gap-3 ${
+                userProfile.analysesUsed >= userProfile.monthlyLimit
+                  ? 'border-error/40 bg-error-container/20 text-error'
+                  : 'border-outline-variant/25 bg-surface-container/60 text-on-surface-variant'
+              }`}
+            >
+              <div className="font-data-mono text-[11px]">
+                <strong className="text-on-surface">{userProfile.planName} Plan</strong> ·{' '}
+                {userProfile.analysesUsed}/{userProfile.monthlyLimit} analyses used this month
+              </div>
+              <Link
+                to="/billing"
+                className="font-data-mono text-[11px] text-primary hover:underline shrink-0"
+              >
+                Upgrade Plan
+              </Link>
+            </div>
           </div>
 
           <div className="glass-panel rounded-xl p-lg flex flex-col gap-md">

@@ -11,6 +11,10 @@ from app.services.llm import (
     LLMServiceError,
     OpenAIResponsesClient,
 )
+from app.services.persistence_repository import (
+    PlanQuotaExceededError,
+    ProfileRepository,
+)
 from app.services.recommendations import generate_recommendation
 
 router = APIRouter()
@@ -18,6 +22,10 @@ router = APIRouter()
 
 def get_news_report_agent() -> NewsReportAgent:
     return NewsReportAgent(llm_client=OpenAIResponsesClient())
+
+
+def get_profile_repository() -> ProfileRepository:
+    return ProfileRepository()
 
 
 async def get_analyst_price_targets(symbol: str) -> AnalystPriceTargets | None:
@@ -32,6 +40,9 @@ async def _noop_price_targets() -> AnalystPriceTargets | None:
 @router.post("/news-report", response_model=NewsReportResult)
 async def analyze_news_report(request: NewsReportRequest):
     try:
+        profile_repo = get_profile_repository()
+        profile_repo.check_quota_if_initialized()
+
         agent = get_news_report_agent()
         target_task = (
             get_analyst_price_targets(request.symbol)
@@ -57,11 +68,17 @@ async def analyze_news_report(request: NewsReportRequest):
             articles=relevant_articles,
             risk_profile=request.risk_profile,
         )
+        profile_repo.increment_usage_if_initialized()
         return NewsReportResult(
             summary=report.summary,
             sentiment=report.sentiment,
             recommendation=recommendation,
         )
+    except PlanQuotaExceededError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+        ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except LLMConfigurationError as exc:

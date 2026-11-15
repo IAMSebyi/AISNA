@@ -2,6 +2,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.v1.endpoints import analysis
+from app.core.config import settings
+from app.db.database import init_database, reset_initialized_paths
 from app.main import app
 from app.schemas.news_report import NewsReportAgentResult
 from app.schemas.news_sentiment import NewsSentimentResult
@@ -10,6 +12,15 @@ from app.schemas.recommendation import AnalystPriceTargets
 from app.services.llm import LLMConfigurationError, LLMServiceError
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def isolated_db(tmp_path, monkeypatch):
+    reset_initialized_paths()
+    db_path = tmp_path / "analysis_test.db"
+    monkeypatch.setattr(settings, "DATABASE_PATH", str(db_path))
+    init_database(str(db_path))
+    yield db_path
 
 
 @pytest.fixture(autouse=True)

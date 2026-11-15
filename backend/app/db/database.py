@@ -131,6 +131,46 @@ CREATE TABLE IF NOT EXISTS screener_state (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS user_profile (
+    id TEXT PRIMARY KEY DEFAULT 'default',
+    name TEXT NOT NULL DEFAULT 'Stock Analyst',
+    email TEXT NOT NULL DEFAULT 'analyst@aisna.io',
+    role TEXT NOT NULL DEFAULT 'Research analyst',
+    organization TEXT NOT NULL DEFAULT 'Independent Research',
+    bio TEXT NOT NULL DEFAULT '',
+    risk_profile TEXT NOT NULL DEFAULT 'Balanced'
+        CHECK (risk_profile IN ('Conservative', 'Balanced', 'Aggressive')),
+    avatar_color TEXT NOT NULL DEFAULT 'blue',
+    default_symbol TEXT NOT NULL DEFAULT 'AAPL',
+    preferred_sectors_json TEXT NOT NULL DEFAULT '[]',
+    notifications_enabled INTEGER NOT NULL DEFAULT 1,
+    plan_tier TEXT NOT NULL DEFAULT 'free'
+        CHECK (plan_tier IN ('free', 'normal', 'pro', 'ultra')),
+    billing_cycle TEXT NOT NULL DEFAULT 'monthly'
+        CHECK (billing_cycle IN ('monthly', 'annual')),
+    analyses_used INTEGER NOT NULL DEFAULT 0 CHECK (analyses_used >= 0),
+    billing_period TEXT NOT NULL DEFAULT '',
+    payment_brand TEXT NOT NULL DEFAULT 'Visa',
+    payment_last4 TEXT NOT NULL DEFAULT '4242',
+    renews_at TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS billing_invoices (
+    id TEXT PRIMARY KEY,
+    plan_tier TEXT NOT NULL CHECK (plan_tier IN ('free', 'normal', 'pro', 'ultra')),
+    plan_name TEXT NOT NULL,
+    billing_cycle TEXT NOT NULL CHECK (billing_cycle IN ('monthly', 'annual')),
+    amount_usd REAL NOT NULL CHECK (amount_usd >= 0),
+    status TEXT NOT NULL DEFAULT 'paid',
+    payment_method TEXT NOT NULL DEFAULT 'Visa •••• 4242',
+    issued_at TEXT NOT NULL,
+    period_label TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_billing_invoices_issued
+    ON billing_invoices (issued_at DESC);
 """
 
 COMMON_SCHEMA_SQL = f"{NEWS_SCHEMA_SQL}\n{PERSISTENCE_SCHEMA_SQL}"

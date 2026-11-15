@@ -1,4 +1,5 @@
 import math
+import re
 from datetime import date as dt_date
 from datetime import datetime, timedelta, timezone
 from typing import Literal
@@ -10,11 +11,87 @@ from app.schemas.news_summary import validate_symbol
 
 RiskProfileType = Literal["Conservative", "Balanced", "Aggressive"]
 TransactionType = Literal["BUY", "SELL", "DIVIDEND", "DEPOSIT", "WITHDRAW"]
+PlanTierType = Literal["free", "normal", "pro", "ultra"]
+BillingCycleType = Literal["monthly", "annual"]
+AvatarColorType = Literal["blue", "emerald", "violet", "amber"]
 _UTC = timezone(timedelta(0))
 
 
 def utc_now_iso() -> str:
     return datetime.now(_UTC).isoformat().replace("+00:00", "Z")
+
+
+def current_billing_period() -> str:
+    return datetime.now(_UTC).strftime("%Y-%m")
+
+
+def default_renewal_iso(billing_cycle: str = "monthly") -> str:
+    days = 365 if billing_cycle == "annual" else 30
+    return (datetime.now(_UTC) + timedelta(days=days)).isoformat().replace("+00:00", "Z")
+
+
+PLAN_CATALOG: dict[str, dict] = {
+    "free": {
+        "id": "free",
+        "name": "Free",
+        "monthlyLimit": 1,
+        "priceMonthly": 0.0,
+        "priceAnnual": 0.0,
+        "badge": "Starter",
+        "description": "Essential ticker lookup and 1 monthly AI deep-dive report.",
+        "features": [
+            "1 AI stock analysis / month",
+            "Live quote & chart sentiment markers",
+            "Basic portfolio paper ledger",
+            "Standard watchlist favorites",
+        ],
+    },
+    "normal": {
+        "id": "normal",
+        "name": "Normal",
+        "monthlyLimit": 5,
+        "priceMonthly": 9.0,
+        "priceAnnual": 7.0,
+        "badge": "Standard",
+        "description": "For active retail investors tracking a core watchlist every week.",
+        "features": [
+            "5 AI stock analyses / month",
+            "Risk-profile tuned news synthesis",
+            "Wall Street analyst target blending",
+            "Cloud-synced analysis archive",
+        ],
+    },
+    "pro": {
+        "id": "pro",
+        "name": "Pro",
+        "monthlyLimit": 50,
+        "priceMonthly": 29.0,
+        "priceAnnual": 24.0,
+        "badge": "Most Popular",
+        "description": "Full quant research terminal with portfolio simulation & AI advisory.",
+        "features": [
+            "50 AI stock analyses / month",
+            "Full AI Portfolio Advisor & Beta stress test",
+            "Time-decay importance weighting & sync",
+            "Priority stock screener discovery",
+        ],
+    },
+    "ultra": {
+        "id": "ultra",
+        "name": "Ultra",
+        "monthlyLimit": 200,
+        "priceMonthly": 79.0,
+        "priceAnnual": 65.0,
+        "badge": "Institutional",
+        "description": "High-volume research desk quota with maximum monthly AI capacity.",
+        "features": [
+            "200 AI stock analyses / month",
+            "Multi-sector coverage & custom desk profile",
+            "Unlimited saved reports & CSV exports",
+            "Priority news cache refresh",
+        ],
+    },
+}
 
 
 class PortfolioTransactionCreate(BaseModel):
@@ -182,3 +259,166 @@ class DeleteItemResponse(BaseModel):
 
 class AnalysisArchiveClearResponse(BaseModel):
     deleted: int
+
+
+class SubscriptionPlanInfo(BaseModel):
+    id: PlanTierType
+    name: str
+    monthlyLimit: int = Field(..., ge=1)
+    priceMonthly: float = Field(..., ge=0)
+    priceAnnual: float = Field(..., ge=0)
+    badge: str
+    description: str
+    features: list[str]
+
+
+class BillingInvoiceRecord(BaseModel):
+    id: str
+    planTier: PlanTierType
+    planName: str
+    billingCycle: BillingCycleType
+    amountUsd: float
+    status: str = "paid"
+    paymentMethod: str
+    issuedAt: str
+    periodLabel: str
+
+
+class UserProfileUpdate(BaseModel):
+    name: str = Field(default="Stock Analyst", min_length=1, max_length=60)
+    email: str = Field(default="analyst@aisna.io", max_length=120)
+    role: str = Field(default="Research analyst", min_length=1, max_length=80)
+    organization: str = Field(default="Independent Research", max_length=80)
+    bio: str = Field(default="", max_length=320)
+    riskProfile: RiskProfileType = "Balanced"
+    avatarColor: AvatarColorType = "blue"
+    defaultSymbol: str = Field(default="AAPL", min_length=1, max_length=12)
+    preferredSectors: list[str] = Field(default_factory=list, max_length=12)
+    notificationsEnabled: bool = True
+    planTier: PlanTierType | None = None
+    billingCycle: BillingCycleType | None = None
+    paymentBrand: str | None = Field(default=None, max_length=32)
+    paymentLast4: str | None = Field(default=None, max_length=4)
+
+    @field_validator("name", "role", mode="before")
+    @classmethod
+    def normalize_required_text(cls, value: object, info) -> str:
+        text = str(value or "").strip()
+        if not text:
+            return "Stock Analyst" if info.field_name == "name" else "Research analyst"
+        return text
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, value: object) -> str:
+        text = str(value or "").strip()
+        if not text:
+            return "analyst@aisna.io"
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", text):
+            raise ValueError("Enter a valid email address.")
+        return text
+
+    @field_validator("organization", "bio", mode="before")
+    @classmethod
+    def normalize_optional_text(cls, value: object) -> str:
+        return str(value or "").strip()
+
+    @field_validator("defaultSymbol", mode="before")
+    @classmethod
+    def normalize_default_symbol(cls, value: object) -> str:
+        text = str(value or "AAPL").strip() or "AAPL"
+        return validate_symbol(text)
+
+    @field_validator("preferredSectors", mode="before")
+    @classmethod
+    def normalize_sectors(cls, value: object) -> list[str]:
+        if not isinstance(value, list):
+            return []
+        seen: set[str] = set()
+        cleaned: list[str] = []
+        for item in value:
+            label = str(item or "").strip()[:48]
+            if label and label not in seen:
+                seen.add(label)
+                cleaned.append(label)
+        return cleaned[:12]
+
+    @field_validator("paymentBrand", mode="before")
+    @classmethod
+    def normalize_payment_brand(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        text = str(value).strip()[:32]
+        return text or None
+
+    @field_validator("paymentLast4", mode="before")
+    @classmethod
+    def normalize_payment_last4(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        digits = re.sub(r"\D", "", str(value))[-4:]
+        if not digits:
+            return None
+        if len(digits) != 4:
+            raise ValueError("Card last 4 digits must contain 4 numbers.")
+        return digits
+
+
+class SubscriptionCheckoutRequest(BaseModel):
+    planTier: PlanTierType
+    billingCycle: BillingCycleType = "monthly"
+    paymentBrand: str = Field(default="Visa", min_length=1, max_length=32)
+    paymentLast4: str = Field(default="4242", min_length=4, max_length=4)
+    billingEmail: str | None = Field(default=None, max_length=120)
+
+    @field_validator("paymentBrand", mode="before")
+    @classmethod
+    def clean_brand(cls, value: object) -> str:
+        text = str(value or "Visa").strip()[:32]
+        return text or "Visa"
+
+    @field_validator("paymentLast4", mode="before")
+    @classmethod
+    def clean_last4(cls, value: object) -> str:
+        digits = re.sub(r"\D", "", str(value or ""))
+        if len(digits) != 4:
+            raise ValueError("Card last 4 digits must contain exactly 4 numbers.")
+        return digits
+
+    @field_validator("billingEmail", mode="before")
+    @classmethod
+    def clean_billing_email(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        text = str(value).strip()
+        if not text:
+            return None
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", text):
+            raise ValueError("Enter a valid billing email address.")
+        return text
+
+
+class UserProfileRecord(BaseModel):
+    id: str = "default"
+    name: str
+    email: str
+    role: str
+    organization: str
+    bio: str
+    riskProfile: RiskProfileType
+    avatarColor: AvatarColorType
+    defaultSymbol: str
+    preferredSectors: list[str]
+    notificationsEnabled: bool
+    planTier: PlanTierType
+    planName: str
+    billingCycle: BillingCycleType
+    monthlyLimit: int
+    analysesUsed: int
+    analysesRemaining: int
+    billingPeriod: str
+    paymentBrand: str
+    paymentLast4: str
+    renewsAt: str
+    updatedAt: str
+    invoices: list[BillingInvoiceRecord] = Field(default_factory=list)

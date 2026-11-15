@@ -42,6 +42,8 @@ def test_init_database_creates_all_common_tables_idempotently(tmp_path, monkeypa
         "screener_universe",
         "screener_snapshots",
         "screener_state",
+        "user_profile",
+        "billing_invoices",
     }.issubset(tables)
     assert journal_mode.lower() == "wal"
 
@@ -118,4 +120,6 @@ def test_fastapi_lifespan_initializes_database_on_startup(tmp_path, monkeypatch)
         "screener_universe",
         "screener_snapshots",
         "screener_state",
+        "user_profile",
+        "billing_invoices",
     }.issubset(tables)
