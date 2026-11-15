@@ -5,6 +5,7 @@ from app.schemas.persistence import (
     DeleteItemResponse,
     PortfolioTransactionBulkRequest,
     PortfolioTransactionBulkResponse,
+    PortfolioTransactionClearResponse,
     PortfolioTransactionCreate,
     PortfolioTransactionRecord,
 )
@@ -51,6 +52,13 @@ def bulk_import_portfolio_transactions(payload: PortfolioTransactionBulkRequest)
         skipped=skipped,
         transactions=transactions,
     )
+
+
+@router.delete("/transactions", response_model=PortfolioTransactionClearResponse)
+def clear_portfolio_transactions():
+    repo = get_portfolio_repository()
+    deleted = repo.clear_transactions()
+    return PortfolioTransactionClearResponse(deleted=deleted)
 
 
 @router.delete("/transactions/{transaction_id}", response_model=DeleteItemResponse)

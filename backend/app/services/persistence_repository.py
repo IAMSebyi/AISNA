@@ -52,7 +52,7 @@ class PortfolioRepository:
             if normalized_symbol:
                 rows = conn.execute(
                     """
-                    SELECT id, symbol, shares, price, trade_date, created_at
+                    SELECT id, tx_type, symbol, shares, price, amount, trade_date, notes, created_at
                     FROM portfolio_transactions
                     WHERE symbol = ?
                     ORDER BY trade_date ASC, created_at ASC, id ASC
@@ -62,7 +62,7 @@ class PortfolioRepository:
             else:
                 rows = conn.execute(
                     """
-                    SELECT id, symbol, shares, price, trade_date, created_at
+                    SELECT id, tx_type, symbol, shares, price, amount, trade_date, notes, created_at
                     FROM portfolio_transactions
                     ORDER BY trade_date ASC, created_at ASC, id ASC
                     """
@@ -77,20 +77,28 @@ class PortfolioRepository:
         with sqlite_connection(self._explicit_db_path) as conn:
             conn.execute(
                 """
-                INSERT INTO portfolio_transactions (id, symbol, shares, price, trade_date, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO portfolio_transactions (
+                    id, tx_type, symbol, shares, price, amount, trade_date, notes, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
+                    tx_type = excluded.tx_type,
                     symbol = excluded.symbol,
                     shares = excluded.shares,
                     price = excluded.price,
-                    trade_date = excluded.trade_date
+                    amount = excluded.amount,
+                    trade_date = excluded.trade_date,
+                    notes = excluded.notes
                 """,
                 (
                     record.id,
+                    record.type,
                     record.symbol,
                     record.shares,
                     record.price,
+                    record.amount,
                     record.date,
+                    record.notes,
                     record.createdAt,
                 ),
             )
@@ -114,15 +122,20 @@ class PortfolioRepository:
                     continue
                 conn.execute(
                     """
-                    INSERT INTO portfolio_transactions (id, symbol, shares, price, trade_date, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    INSERT INTO portfolio_transactions (
+                        id, tx_type, symbol, shares, price, amount, trade_date, notes, created_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         record.id,
+                        record.type,
                         record.symbol,
                         record.shares,
                         record.price,
+                        record.amount,
                         record.date,
+                        record.notes,
                         record.createdAt,
                     ),
                 )
@@ -137,29 +150,50 @@ class PortfolioRepository:
             )
             return cursor.rowcount > 0
 
+    def clear_transactions(self) -> int:
+        with sqlite_connection(self._explicit_db_path) as conn:
+            cursor = conn.execute("DELETE FROM portfolio_transactions")
+            return int(cursor.rowcount or 0)
+
     @staticmethod
     def _normalize_create_payload(
         payload: PortfolioTransactionCreate,
     ) -> PortfolioTransactionRecord:
         tx_id = payload.id or f"tx-{uuid.uuid4().hex[:16]}"
         created_at = payload.createdAt or utc_now_iso()
+        resolved_amount = (
+            float(payload.amount)
+            if payload.amount is not None
+            else round(float(payload.shares) * float(payload.price), 4)
+        )
         return PortfolioTransactionRecord(
             id=tx_id,
+            type=payload.type,
             symbol=payload.symbol,
             shares=float(payload.shares),
             price=float(payload.price),
+            amount=resolved_amount,
             date=payload.date,
+            notes=payload.notes,
             createdAt=created_at,
         )
 
     @staticmethod
     def _row_to_record(row: sqlite3.Row) -> PortfolioTransactionRecord:
+        tx_type = row["tx_type"] or "BUY"
+        shares = float(row["shares"])
+        price = float(row["price"])
+        amount = float(row["amount"]) if row["amount"] is not None else round(shares * price, 4)
+        notes = row["notes"] or ""
         return PortfolioTransactionRecord(
             id=row["id"],
+            type=tx_type,
             symbol=row["symbol"],
-            shares=float(row["shares"]),
-            price=float(row["price"]),
+            shares=shares,
+            price=price,
+            amount=amount,
             date=row["trade_date"],
+            notes=notes,
             createdAt=row["created_at"],
         )
 

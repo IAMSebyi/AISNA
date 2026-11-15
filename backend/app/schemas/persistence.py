@@ -3,12 +3,13 @@ from datetime import date as dt_date
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas.news_report import NewsReportResult
 from app.schemas.news_summary import validate_symbol
 
 RiskProfileType = Literal["Conservative", "Balanced", "Aggressive"]
+TransactionType = Literal["BUY", "SELL", "DIVIDEND", "DEPOSIT", "WITHDRAW"]
 _UTC = timezone(timedelta(0))
 
 
@@ -18,21 +19,40 @@ def utc_now_iso() -> str:
 
 class PortfolioTransactionCreate(BaseModel):
     id: str | None = Field(default=None, min_length=1, max_length=64)
-    symbol: str = Field(..., min_length=1, max_length=12)
-    shares: float = Field(..., gt=0)
-    price: float = Field(..., ge=0)
+    type: TransactionType = "BUY"
+    symbol: str = Field(default="CASH", min_length=1, max_length=12)
+    shares: float = Field(default=0.0, ge=0)
+    price: float = Field(default=0.0, ge=0)
+    amount: float | None = Field(default=None, ge=0)
     date: str = Field(..., min_length=8, max_length=32)
+    notes: str = Field(default="", max_length=120)
     createdAt: str | None = Field(default=None, max_length=64)
+
+    @field_validator("createdAt", mode="before")
+    @classmethod
+    def normalize_created_at(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            if not math.isfinite(value):
+                return utc_now_iso()
+            seconds = value / 1000.0 if abs(value) > 1e11 else float(value)
+            try:
+                return datetime.fromtimestamp(seconds, tz=_UTC).isoformat().replace("+00:00", "Z")
+            except (OverflowError, OSError, ValueError):
+                return utc_now_iso()
+        text = str(value).strip()
+        return text or None
 
     @field_validator("symbol")
     @classmethod
     def normalize_symbol(cls, value: str) -> str:
         return validate_symbol(value)
 
-    @field_validator("shares", "price")
+    @field_validator("shares", "price", "amount")
     @classmethod
-    def ensure_finite(cls, value: float) -> float:
-        if not math.isfinite(value):
+    def ensure_finite(cls, value: float | None) -> float | None:
+        if value is not None and not math.isfinite(value):
             raise ValueError("Numeric value must be finite.")
         return value
 
@@ -46,14 +66,48 @@ class PortfolioTransactionCreate(BaseModel):
             raise ValueError("Transaction date must use YYYY-MM-DD format.") from exc
         return parsed.isoformat()
 
+    @model_validator(mode="after")
+    def validate_by_type(self):
+        if self.type in {"BUY", "SELL"}:
+            if self.shares <= 0:
+                raise ValueError("Shares must be greater than 0 for BUY and SELL transactions.")
+            if self.amount is None or self.amount <= 0:
+                self.amount = round(self.shares * self.price, 4)
+        elif self.type == "DIVIDEND":
+            if self.symbol == "CASH":
+                raise ValueError("Dividend transactions require an asset ticker symbol.")
+            resolved_amount = self.amount if self.amount is not None and self.amount > 0 else self.price
+            if resolved_amount <= 0:
+                raise ValueError("Dividend amount must be greater than 0.")
+            self.amount = round(resolved_amount, 4)
+            self.shares = 0.0
+            self.price = 0.0
+        elif self.type in {"DEPOSIT", "WITHDRAW"}:
+            resolved_amount = self.amount if self.amount is not None and self.amount > 0 else self.price
+            if resolved_amount <= 0:
+                raise ValueError("Cash transaction amount must be greater than 0.")
+            self.symbol = "CASH"
+            self.amount = round(resolved_amount, 4)
+            self.shares = 0.0
+            self.price = 0.0
+        self.notes = self.notes.strip()[:120]
+        return self
+
 
 class PortfolioTransactionRecord(BaseModel):
     id: str
+    type: TransactionType = "BUY"
     symbol: str
     shares: float
     price: float
+    amount: float = 0.0
     date: str
+    notes: str = ""
     createdAt: str
+
+
+class PortfolioTransactionClearResponse(BaseModel):
+    deleted: int
 
 
 class PortfolioTransactionBulkRequest(BaseModel):

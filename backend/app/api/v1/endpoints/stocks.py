@@ -58,34 +58,50 @@ def get_news_importance_agent() -> NewsImportanceAgent:
 
 @router.get("/market/snapshot", response_model=list[MarketSnapshot])
 def get_market_snapshot(symbols: str = "AAPL,MSFT,NVDA,GOOGL,AMZN,META,TSLA"):
-    symbol_list = [s.strip().upper() for s in symbols.split(",")]
+    symbol_list = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+    if not symbol_list:
+        return []
     tickers = yf.Tickers(" ".join(symbol_list))
-    
+
     snapshots = []
     for symbol in symbol_list:
         try:
             ticker = tickers.tickers.get(symbol)
             if ticker:
                 info = ticker.fast_info
-                # Calculate change
-                prev_close = info.previous_close
-                last_price = info.last_price
+                raw_last_price = getattr(info, "last_price", None)
+                if raw_last_price is None or not math.isfinite(float(raw_last_price)):
+                    continue
+                last_price = float(raw_last_price)
+                raw_prev_close = getattr(info, "previous_close", None)
+                if (
+                    raw_prev_close is None
+                    or not math.isfinite(float(raw_prev_close))
+                    or float(raw_prev_close) == 0
+                ):
+                    prev_close = last_price
+                else:
+                    prev_close = float(raw_prev_close)
+
                 change = last_price - prev_close
                 change_percent = (change / prev_close) * 100 if prev_close else 0.0
-                
+                last_vol = getattr(info, "last_volume", None)
+                day_high = getattr(info, "day_high", None)
+                day_low = getattr(info, "day_low", None)
+
                 snapshots.append({
                     "symbol": symbol,
                     "price": round(last_price, 2),
                     "change": round(change, 2),
                     "change_percent": round(change_percent, 2),
-                    "volume": int(info.last_volume) if info.last_volume else 0,
-                    "high": round(info.day_high, 2) if info.day_high else 0.0,
-                    "low": round(info.day_low, 2) if info.day_low else 0.0
+                    "volume": int(last_vol) if last_vol and math.isfinite(float(last_vol)) else 0,
+                    "high": round(float(day_high), 2) if day_high and math.isfinite(float(day_high)) else 0.0,
+                    "low": round(float(day_low), 2) if day_low and math.isfinite(float(day_low)) else 0.0,
                 })
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as e:
             logger.error(f"Error fetching snapshot for {symbol}: {e}")
             continue
-            
+
     return snapshots
 
 
@@ -209,6 +225,47 @@ async def search_stocks_endpoint(
 ):
     """Autocomplete stock tickers by symbol, company name, or alias."""
     return await search_stock_directory(q, limit=limit, include_live=live)
+
+
+@router.get("/{symbol}/price-on-date")
+def get_stock_price_on_date(symbol: str, date: str = Query(..., description="YYYY-MM-DD")):
+    symbol = _normalize_symbol(symbol)
+    try:
+        target_dt = datetime.strptime(date, "%Y-%m-%d").date()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Date must be in YYYY-MM-DD format.") from exc
+
+    start_dt = target_dt - timedelta(days=10)
+    end_dt = target_dt + timedelta(days=1)
+
+    try:
+        hist = yf.Ticker(symbol).history(start=start_dt.isoformat(), end=end_dt.isoformat())
+        if hist.empty:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No price data found for '{symbol}' on or near {date}.",
+            )
+        last_row = hist.iloc[-1]
+        matched_idx = hist.index[-1]
+        matched_date = (
+            matched_idx.strftime("%Y-%m-%d")
+            if hasattr(matched_idx, "strftime")
+            else str(matched_idx)[:10]
+        )
+        close_price = float(last_row["Close"])
+        if not math.isfinite(close_price):
+            raise HTTPException(status_code=404, detail=f"Invalid price data for '{symbol}'.")
+        return {
+            "symbol": symbol,
+            "requested_date": date,
+            "matched_date": matched_date,
+            "close": round(close_price, 2),
+        }
+    except HTTPException:
+        raise
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as exc:
+        logger.error("Error fetching price on date for %s: %s", symbol, exc)
+        raise HTTPException(status_code=500, detail=f"Could not fetch price: {exc}") from exc
 
 
 @router.get("/{symbol}", response_model=StockQuote)

@@ -52,10 +52,14 @@ CREATE TABLE IF NOT EXISTS news_sync_state (
 PERSISTENCE_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS portfolio_transactions (
     id TEXT PRIMARY KEY,
+    tx_type TEXT NOT NULL DEFAULT 'BUY'
+        CHECK (tx_type IN ('BUY', 'SELL', 'DIVIDEND', 'DEPOSIT', 'WITHDRAW')),
     symbol TEXT NOT NULL,
-    shares REAL NOT NULL CHECK (shares > 0),
+    shares REAL NOT NULL CHECK (shares >= 0),
     price REAL NOT NULL CHECK (price >= 0),
+    amount REAL NOT NULL DEFAULT 0.0 CHECK (amount >= 0),
     trade_date TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
 
@@ -150,6 +154,44 @@ def reset_initialized_paths() -> None:
         _initialized_paths.clear()
 
 
+def _migrate_legacy_tables(conn: sqlite3.Connection) -> None:
+    """Upgrade legacy tables in existing SQLite files without losing rows."""
+    cols = {
+        row["name"]
+        for row in conn.execute("PRAGMA table_info(portfolio_transactions)").fetchall()
+    }
+    if cols and "tx_type" not in cols:
+        conn.executescript(
+            """
+            CREATE TABLE portfolio_transactions_v2 (
+                id TEXT PRIMARY KEY,
+                tx_type TEXT NOT NULL DEFAULT 'BUY'
+                    CHECK (tx_type IN ('BUY', 'SELL', 'DIVIDEND', 'DEPOSIT', 'WITHDRAW')),
+                symbol TEXT NOT NULL,
+                shares REAL NOT NULL CHECK (shares >= 0),
+                price REAL NOT NULL CHECK (price >= 0),
+                amount REAL NOT NULL DEFAULT 0.0 CHECK (amount >= 0),
+                trade_date TEXT NOT NULL,
+                notes TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            );
+
+            INSERT INTO portfolio_transactions_v2 (
+                id, tx_type, symbol, shares, price, amount, trade_date, notes, created_at
+            )
+            SELECT
+                id, 'BUY', symbol, shares, price, shares * price, trade_date, '', created_at
+            FROM portfolio_transactions;
+
+            DROP TABLE portfolio_transactions;
+            ALTER TABLE portfolio_transactions_v2 RENAME TO portfolio_transactions;
+
+            CREATE INDEX IF NOT EXISTS idx_portfolio_transactions_symbol
+                ON portfolio_transactions (symbol, trade_date DESC, created_at DESC);
+            """
+        )
+
+
 @contextmanager
 def sqlite_connection(db_path: str | None = None) -> Iterator[sqlite3.Connection]:
     """Open a configured SQLite connection, ensuring the common schema is initialized."""
@@ -172,10 +214,12 @@ def sqlite_connection(db_path: str | None = None) -> Iterator[sqlite3.Connection
                 if path not in _initialized_paths or not os.path.exists(path):
                     conn.execute("PRAGMA journal_mode=WAL;")
                     conn.executescript(COMMON_SCHEMA_SQL)
+                    _migrate_legacy_tables(conn)
                     _initialized_paths.add(path)
                 else:
                     # Verify schema presence if a previously tracked path was recreated externally.
                     conn.executescript(COMMON_SCHEMA_SQL)
+                    _migrate_legacy_tables(conn)
         yield conn
         conn.commit()
     except sqlite3.Error:

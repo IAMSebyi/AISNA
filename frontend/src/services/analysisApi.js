@@ -40,3 +40,7 @@ export function analyzePortfolioReport(payload) {
   return postJson('/portfolio-report', payload);
 }
 
+export function fetchPortfolioAnalytics(payload) {
+  return postJson('/portfolio-analytics', payload);
+}
+

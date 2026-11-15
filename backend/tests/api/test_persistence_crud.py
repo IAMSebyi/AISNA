@@ -326,3 +326,102 @@ def test_analysis_archive_bulk_import_and_validation():
     assert body["imported"] == 2
     assert body["skipped"] == 1
     assert len(body["records"]) == 2
+
+
+def test_portfolio_simulator_transaction_types_clear_and_legacy_migration(tmp_path):
+    # Create all 5 transaction types through CRUD API
+    sell_resp = client.post(
+        "/api/v1/portfolio/transactions",
+        json={
+            "id": "tx-sell-1",
+            "type": "SELL",
+            "symbol": "AAPL",
+            "shares": 2.5,
+            "price": 215.0,
+            "date": "2026-07-01",
+            "notes": "Trimmed winners",
+        },
+    )
+    assert sell_resp.status_code == 201
+    assert sell_resp.json()["type"] == "SELL"
+    assert sell_resp.json()["amount"] == 537.5
+
+    div_resp = client.post(
+        "/api/v1/portfolio/transactions",
+        json={
+            "id": "tx-div-1",
+            "type": "DIVIDEND",
+            "symbol": "SCHD",
+            "amount": 125.4,
+            "date": "2026-07-02",
+        },
+    )
+    assert div_resp.status_code == 201
+    assert div_resp.json()["shares"] == 0.0
+    assert div_resp.json()["amount"] == 125.4
+
+    cash_resp = client.post(
+        "/api/v1/portfolio/transactions",
+        json={
+            "id": "tx-dep-1",
+            "type": "DEPOSIT",
+            "amount": 5000.0,
+            "date": "2026-07-03",
+        },
+    )
+    assert cash_resp.status_code == 201
+    assert cash_resp.json()["symbol"] == "CASH"
+    assert cash_resp.json()["type"] == "DEPOSIT"
+
+    clear_resp = client.delete("/api/v1/portfolio/transactions")
+    assert clear_resp.status_code == 200
+    assert clear_resp.json() == {"deleted": 3}
+    assert client.get("/api/v1/portfolio/transactions").json() == []
+
+    # Verify automatic migration of legacy SQLite schema (with CHECK (shares > 0) and no tx_type)
+    import sqlite3
+
+    legacy_db = tmp_path / "legacy_portfolio.db"
+    with sqlite3.connect(legacy_db) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE portfolio_transactions (
+                id TEXT PRIMARY KEY,
+                symbol TEXT NOT NULL,
+                shares REAL NOT NULL CHECK (shares > 0),
+                price REAL NOT NULL CHECK (price >= 0),
+                trade_date TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            INSERT INTO portfolio_transactions (id, symbol, shares, price, trade_date, created_at)
+            VALUES ('old-1', 'MSFT', 5, 400.0, '2026-05-01', '2026-05-01T10:00:00Z');
+            """
+        )
+
+    reset_initialized_paths()
+    init_database(str(legacy_db))
+    migrated_repo = PortfolioRepository(str(legacy_db))
+    migrated_rows = migrated_repo.list_transactions()
+    assert len(migrated_rows) == 1
+    assert migrated_rows[0].type == "BUY"
+    assert migrated_rows[0].amount == 2000.0
+
+    # Verify legacy numeric epoch timestamps in createdAt are coerced cleanly
+    numeric_bulk = client.post(
+        "/api/v1/portfolio/transactions/bulk",
+        json={
+            "transactions": [
+                {
+                    "id": "tx-epoch-ms",
+                    "type": "BUY",
+                    "symbol": "AAPL",
+                    "shares": 1,
+                    "price": 190.0,
+                    "date": "2026-06-05",
+                    "createdAt": 1794683545119,
+                }
+            ]
+        },
+    )
+    assert numeric_bulk.status_code == 200
+    assert numeric_bulk.json()["transactions"][0]["createdAt"].endswith("Z")

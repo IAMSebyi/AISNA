@@ -66,6 +66,15 @@ export function fetchStockHistory(symbol, period = '1mo') {
   );
 }
 
+export function fetchStockPriceOnDate(symbol, date) {
+  const normalizedSymbol = normalizeStockSymbol(symbol);
+  return requestStockJson(
+    `${API_BASE}/${encodeURIComponent(normalizedSymbol)}/price-on-date?date=${encodeURIComponent(date)}`,
+    null,
+    'Historical price lookup is currently unavailable.',
+  );
+}
+
 export async function fetchMarketSnapshot(symbolsArray) {
   if (!Array.isArray(symbolsArray) || symbolsArray.length === 0) return [];
   const symbolsQuery = symbolsArray.map(normalizeStockSymbol).join(',');

@@ -1,34 +1,57 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getTransactions, addTransaction, deleteTransaction, syncPortfolioFromBackend, PORTFOLIO_CHANGED_EVENT } from '../services/portfolioStorage';
-import { getSavedAnalyses, syncAnalysisArchiveFromBackend, ANALYSIS_ARCHIVE_CHANGED_EVENT } from '../services/analysisArchiveStorage';
-import { fetchMarketSnapshot, isValidStockSymbol, resolveStockSymbolInput } from '../services/stocksApi';
-import StockAutocompleteInput from '../components/StockAutocompleteInput';
-import { analyzePortfolioReport } from '../services/analysisApi';
+import {
+  PORTFOLIO_CHANGED_EVENT,
+  PORTFOLIO_PRESETS,
+  addBatchTransactions,
+  addTransaction,
+  computePortfolioLedger,
+  deleteTransaction,
+  exportTransactionsCsv,
+  getPortfolioSettings,
+  getTransactions,
+  resetPortfolio,
+  savePortfolioSettings,
+  syncPortfolioFromBackend,
+} from '../services/portfolioStorage';
+import {
+  ANALYSIS_ARCHIVE_CHANGED_EVENT,
+  getSavedAnalyses,
+  syncAnalysisArchiveFromBackend,
+} from '../services/analysisArchiveStorage';
+import { PROFILE_CHANGED_EVENT, getProfile } from '../services/profileStorage';
+import { analyzePortfolioReport, fetchPortfolioAnalytics } from '../services/analysisApi';
+import PortfolioPerformanceChart from '../components/portfolio/PortfolioPerformanceChart';
+import AllocationCharts from '../components/portfolio/AllocationCharts';
+import HoldingsTable from '../components/portfolio/HoldingsTable';
+import OrderTicket from '../components/portfolio/OrderTicket';
+import RebalanceWhatIfPanel from '../components/portfolio/RebalanceWhatIfPanel';
 
 const ADVISOR_REPORT_KEY = 'aisna.portfolio.advisorReport';
 
 export default function Portfolio() {
-  // Archive cache state
   const [savedAnalyses, setSavedAnalyses] = useState(() => getSavedAnalyses());
+  const [profile, setProfile] = useState(() => getProfile());
 
-  // Portfolio Simulator states
   const [transactions, setTransactions] = useState(() => getTransactions());
-  const [prices, setPrices] = useState({});
-  const [isFetchingPrices, setIsFetchingPrices] = useState(false);
+  const [portfolioSettings, setPortfolioSettings] = useState(() => getPortfolioSettings());
+  const [showAccountConfig, setShowAccountConfig] = useState(false);
+  const [startingCashDraft, setStartingCashDraft] = useState(() =>
+    String(getPortfolioSettings().startingCash),
+  );
+
+  // Market & Quant Analytics states (single unified backend source for holdings)
+  const [marketDataBySymbol, setMarketDataBySymbol] = useState({});
   const [priceError, setPriceError] = useState('');
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
-  // Form states
-  const [formSymbol, setFormSymbol] = useState('');
-  const [formSymbolSuggestions, setFormSymbolSuggestions] = useState([]);
-  const [formShares, setFormShares] = useState('');
-  const [formPrice, setFormPrice] = useState('');
-  const [formDate, setFormDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [formError, setFormError] = useState('');
-  const [isAdding, setIsAdding] = useState(false);
+  const [analyticsPeriod, setAnalyticsPeriod] = useState('3mo');
+  const [analyticsBenchmark, setAnalyticsBenchmark] = useState('SPY');
+  const [analyticsData, setAnalyticsData] = useState(null);
+  const [isFetchingAnalytics, setIsFetchingAnalytics] = useState(false);
 
-  // AI Advisor states
+  const [quickFillRequest, setQuickFillRequest] = useState(null);
+
   const [advisorReport, setAdvisorReport] = useState(() => {
     try {
       const stored = window.localStorage.getItem(ADVISOR_REPORT_KEY);
@@ -40,15 +63,20 @@ export default function Portfolio() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [advisorError, setAdvisorError] = useState('');
 
-  // Listen to storage events
+  // Listen to storage events and sync SQLite persistence
   useEffect(() => {
     const handleLocalDataChanged = () => {
       setSavedAnalyses(getSavedAnalyses());
       setTransactions(getTransactions());
+      const nextSettings = getPortfolioSettings();
+      setPortfolioSettings(nextSettings);
+      setStartingCashDraft(String(nextSettings.startingCash));
+      setProfile(getProfile());
     };
 
     window.addEventListener(ANALYSIS_ARCHIVE_CHANGED_EVENT, handleLocalDataChanged);
     window.addEventListener(PORTFOLIO_CHANGED_EVENT, handleLocalDataChanged);
+    window.addEventListener(PROFILE_CHANGED_EVENT, handleLocalDataChanged);
     window.addEventListener('storage', handleLocalDataChanged);
 
     void syncPortfolioFromBackend();
@@ -57,175 +85,181 @@ export default function Portfolio() {
     return () => {
       window.removeEventListener(ANALYSIS_ARCHIVE_CHANGED_EVENT, handleLocalDataChanged);
       window.removeEventListener(PORTFOLIO_CHANGED_EVENT, handleLocalDataChanged);
+      window.removeEventListener(PROFILE_CHANGED_EVENT, handleLocalDataChanged);
       window.removeEventListener('storage', handleLocalDataChanged);
     };
   }, []);
 
-  // Fetch prices for unique transaction symbols
+  // Deterministic base ledger (depends only on transactions & settings)
+  const baseLedger = useMemo(
+    () => computePortfolioLedger(transactions, portfolioSettings, {}),
+    [transactions, portfolioSettings],
+  );
+
+  // Live ledger enriched with fetched quotes
+  const ledger = useMemo(
+    () => computePortfolioLedger(transactions, portfolioSettings, marketDataBySymbol),
+    [transactions, portfolioSettings, marketDataBySymbol],
+  );
+
   useEffect(() => {
-    const uniqueSymbols = [...new Set(transactions.map((tx) => tx.symbol))];
+    if (baseLedger.holdings.length === 0) {
+      return undefined;
+    }
+
     let isCancelled = false;
 
-    async function loadPrices() {
-      if (uniqueSymbols.length === 0) {
-        setPrices({});
-        return;
-      }
-
-      setIsFetchingPrices(true);
+    async function loadAnalytics() {
+      setIsFetchingAnalytics(true);
       setPriceError('');
       try {
-        const snapshot = await fetchMarketSnapshot(uniqueSymbols);
+        const payload = {
+          assets: baseLedger.holdings.map((h) => ({
+            symbol: h.symbol,
+            shares: h.shares,
+            average_price: h.averagePrice,
+            current_price: h.currentPrice,
+          })),
+          period: analyticsPeriod,
+          benchmark: analyticsBenchmark,
+          cash_balance: portfolioSettings.trackCash ? Math.max(0, baseLedger.cashBalance) : 0,
+        };
+        const res = await fetchPortfolioAnalytics(payload);
         if (!isCancelled) {
-          const priceMap = {};
-          snapshot.forEach((item) => {
-            priceMap[item.symbol] = item.price;
-          });
-          setPrices(priceMap);
+          setAnalyticsData(res);
+          if (Array.isArray(res.assets)) {
+            setMarketDataBySymbol((prev) => {
+              const next = { ...prev };
+              res.assets.forEach((a) => {
+                next[a.symbol] = {
+                  ...(next[a.symbol] || {}),
+                  price: a.current_price,
+                  previous_close: a.previous_close,
+                  change: a.day_change,
+                  change_percent: a.day_change_percent,
+                };
+              });
+              return next;
+            });
+          }
         }
       } catch {
         if (!isCancelled) {
-          setPriceError('Failed to fetch live stock prices.');
+          setPriceError('Failed to fetch live portfolio market data.');
         }
       } finally {
         if (!isCancelled) {
-          setIsFetchingPrices(false);
+          setIsFetchingAnalytics(false);
         }
       }
     }
 
-    loadPrices();
+    void loadAnalytics();
     return () => {
       isCancelled = true;
     };
-  }, [transactions, refreshTrigger]);
+  }, [baseLedger, portfolioSettings.trackCash, analyticsPeriod, analyticsBenchmark, refreshTrigger]);
 
-  // Aggregate transactions into holdings
-  const holdings = useMemo(() => {
+  const activeAnalytics = ledger.holdings.length > 0 ? analyticsData : null;
+
+  const assetAnalyticsMap = useMemo(() => {
     const map = {};
-    transactions.forEach((tx) => {
-      const sym = tx.symbol;
-      if (!map[sym]) {
-        map[sym] = { symbol: sym, shares: 0, totalCost: 0, transactionsList: [] };
-      }
-      map[sym].shares += tx.shares;
-      map[sym].totalCost += tx.shares * tx.price;
-      map[sym].transactionsList.push(tx);
-    });
-
-    return Object.values(map).map((h) => {
-      const averagePrice = h.shares > 0 ? h.totalCost / h.shares : 0;
-      const currentPrice = prices[h.symbol] || averagePrice;
-      const marketValue = h.shares * currentPrice;
-      const gainLoss = marketValue - h.totalCost;
-      const gainLossPercent = h.totalCost > 0 ? (gainLoss / h.totalCost) * 100 : 0;
-
-      return {
-        ...h,
-        averagePrice,
-        currentPrice,
-        marketValue,
-        gainLoss,
-        gainLossPercent,
-      };
-    });
-  }, [transactions, prices]);
-
-  // Calculate overall metrics
-  const { totalCost, totalValue, totalReturn, totalReturnPercent } = useMemo(() => {
-    let cost = 0;
-    let val = 0;
-    holdings.forEach((h) => {
-      cost += h.totalCost;
-      val += h.marketValue;
-    });
-    const ret = val - cost;
-    const retPercent = cost > 0 ? (ret / cost) * 100 : 0;
-
-    return {
-      totalCost: cost,
-      totalValue: val,
-      totalReturn: ret,
-      totalReturnPercent: retPercent,
-    };
-  }, [holdings]);
-
-  // Form handlers
-  const handleAddTransaction = async (event) => {
-    event.preventDefault();
-    setFormError('');
-    setIsAdding(true);
-
-    const normSymbol = await resolveStockSymbolInput(formSymbol, formSymbolSuggestions);
-    if (!isValidStockSymbol(normSymbol)) {
-      setFormError('Enter a valid ticker or company name.');
-      setIsAdding(false);
-      return;
-    }
-
-    const shares = parseFloat(formShares);
-    if (Number.isNaN(shares) || shares <= 0) {
-      setFormError('Shares quantity must be greater than 0.');
-      setIsAdding(false);
-      return;
-    }
-
-    const price = parseFloat(formPrice);
-    if (Number.isNaN(price) || price < 0) {
-      setFormError('Price must be greater than or equal to 0.');
-      setIsAdding(false);
-      return;
-    }
-
-    try {
-      // Query backend to verify if the symbol is a valid/real ticker
-      const snapshot = await fetchMarketSnapshot([normSymbol]);
-      if (!snapshot || snapshot.length === 0) {
-        setFormError(`Ticker "${normSymbol}" is not active or could not be found.`);
-        setIsAdding(false);
-        return;
-      }
-
-      addTransaction({
-        symbol: normSymbol,
-        shares,
-        price,
-        date: formDate,
+    if (activeAnalytics?.assets) {
+      activeAnalytics.assets.forEach((a) => {
+        map[a.symbol] = a;
       });
-      // Reset inputs
-      setFormSymbol('');
-      setFormShares('');
-      setFormPrice('');
-      setFormDate(new Date().toISOString().split('T')[0]);
-    } catch (err) {
-      setFormError(err.message || 'Failed to verify ticker or record transaction.');
-    } finally {
-      setIsAdding(false);
     }
+    return map;
+  }, [activeAnalytics]);
+
+  const handleAddTransaction = useCallback((txPayload) => {
+    addTransaction(txPayload);
+  }, []);
+
+  const handleBatchExecuteTrades = useCallback((trades) => {
+    addBatchTransactions(trades);
+  }, []);
+
+  const handleQuickTrade = useCallback((type, symbol, price) => {
+    setQuickFillRequest({
+      type,
+      symbol,
+      price,
+      nonce: Date.now(),
+    });
+  }, []);
+
+  const handleLoadPreset = (presetId) => {
+    const preset = PORTFOLIO_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    resetPortfolio({
+      startingCash: preset.startingCash,
+      trackCash: true,
+      transactions: preset.transactions,
+    });
+    window.localStorage.removeItem(ADVISOR_REPORT_KEY);
+    setAdvisorReport(null);
   };
 
-  const handleDeleteTransaction = (id) => {
-    deleteTransaction(id);
+  const handleSaveAccountConfig = (event) => {
+    event.preventDefault();
+    const parsedCash = parseFloat(startingCashDraft);
+    savePortfolioSettings({
+      startingCash: Number.isFinite(parsedCash) && parsedCash >= 0 ? parsedCash : 100000,
+      trackCash: portfolioSettings.trackCash,
+    });
+    setShowAccountConfig(false);
   };
 
-  // AI Advisor Handler
+  const handleResetSimulator = () => {
+    resetPortfolio({
+      startingCash: 100000,
+      trackCash: true,
+      transactions: [],
+    });
+    window.localStorage.removeItem(ADVISOR_REPORT_KEY);
+    setAdvisorReport(null);
+    setAnalyticsData(null);
+    setMarketDataBySymbol({});
+    setPriceError('');
+    setShowAccountConfig(false);
+  };
+
+  const handleExportCsv = () => {
+    if (transactions.length === 0) return;
+    const csv = exportTransactionsCsv(transactions);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `aisna-portfolio-${new Date().toISOString().split('T')[0]}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleGenerateAdvisorReport = async () => {
-    if (holdings.length === 0) {
-      setAdvisorError('Add at least one transaction to analyze portfolio health.');
+    if (ledger.holdings.length === 0) {
+      setAdvisorError('Add at least one holding to run the AI Portfolio Advisor.');
       return;
     }
 
     setIsAnalyzing(true);
     setAdvisorError('');
     try {
-      const assetsPayload = holdings.map((h) => ({
+      const assetsPayload = ledger.holdings.map((h) => ({
         symbol: h.symbol,
         shares: h.shares,
         average_price: h.averagePrice,
         current_price: h.currentPrice,
+        sector: assetAnalyticsMap[h.symbol]?.sector || null,
+        beta: assetAnalyticsMap[h.symbol]?.beta ?? null,
       }));
 
-      const report = await analyzePortfolioReport({ assets: assetsPayload });
+      const report = await analyzePortfolioReport({
+        assets: assetsPayload,
+        risk_profile: profile.riskProfile,
+        cash_balance: portfolioSettings.trackCash ? Math.max(0, ledger.cashBalance) : 0,
+      });
       window.localStorage.setItem(ADVISOR_REPORT_KEY, JSON.stringify(report));
       setAdvisorReport(report);
     } catch (err) {
@@ -248,321 +282,439 @@ export default function Portfolio() {
   };
 
   const getScoreColor = (score) => {
-    if (score >= 75) return '#10b981'; // Green
-    if (score >= 45) return '#eab308'; // Yellow
-    return '#ef4444'; // Red
+    if (score >= 75) return '#10b981';
+    if (score >= 45) return '#eab308';
+    return '#ef4444';
+  };
+
+  const fmtUsd = (val, showSign = false) => {
+    const abs = Math.abs(val).toLocaleString(undefined, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    if (!showSign) return val < 0 ? `-$${abs}` : `$${abs}`;
+    return val >= 0 ? `+$${abs}` : `-$${abs}`;
   };
 
   return (
     <div className="max-w-7xl mx-auto flex flex-col gap-lg w-full">
       <header className="flex flex-col lg:flex-row gap-md lg:items-end lg:justify-between pb-sm border-b border-outline-variant/20">
         <div>
-          <p className="font-label-sm text-label-sm text-primary uppercase">AISNA Portfolio</p>
+          <div className="flex items-center gap-2">
+            <p className="font-label-sm text-label-sm text-primary uppercase">AISNA Paper Terminal</p>
+            <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 font-data-mono text-[10px] text-primary">
+              {profile.riskProfile} Profile
+            </span>
+          </div>
           <h1 className="font-headline-lg text-headline-lg text-on-surface mt-1">Portfolio Simulator</h1>
-          <p className="font-body-md text-body-md text-on-surface-variant mt-2 max-w-3xl">
-            Simulate stock purchases, monitor live values with real price snapshots, and generate AI-driven diversification and risk advisory assessments.
+          <p className="font-body-md text-body-md text-on-surface-variant mt-1 max-w-3xl">
+            Paper-trade stocks with live market quotes, benchmark returns against S&amp;P 500, run Beta stress tests &amp; rebalancing, and generate AI risk advisory notes.
           </p>
         </div>
-        <Link
-          className="inline-flex items-center gap-2 rounded-lg border border-outline-variant/40 bg-surface-container/60 px-4 py-2 font-label-sm text-label-sm text-on-surface-variant hover:text-on-surface hover:border-primary/60 transition-colors self-start lg:self-end"
-          to="/favorites"
-        >
-          <span className="material-symbols-outlined text-base">star</span>
-          Open Favorites Watchlist
-        </Link>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Load preset portfolio"
+            defaultValue=""
+            onChange={(e) => {
+              if (e.target.value) {
+                handleLoadPreset(e.target.value);
+                e.target.value = '';
+              }
+            }}
+            className="rounded-lg border border-outline-variant/40 bg-surface-container-highest px-3 py-2 text-on-surface font-data-mono text-xs outline-none focus:border-primary cursor-pointer"
+          >
+            <option value="" disabled>
+              Load Demo Preset...
+            </option>
+            {PORTFOLIO_PRESETS.map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {preset.name}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={transactions.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-outline-variant/40 bg-surface-container/60 hover:border-primary px-3 py-2 font-data-mono text-xs text-on-surface cursor-pointer disabled:opacity-40"
+            title="Export transaction ledger to CSV"
+          >
+            <span className="material-symbols-outlined text-base">download</span>
+            CSV
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowAccountConfig((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-outline-variant/40 bg-surface-container/60 hover:border-primary px-3 py-2 font-data-mono text-xs text-on-surface cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-base">account_balance_wallet</span>
+            Cash &amp; Reset
+          </button>
+
+          <Link
+            className="inline-flex items-center gap-1.5 rounded-lg border border-outline-variant/40 bg-surface-container/60 px-3 py-2 font-data-mono text-xs text-on-surface-variant hover:text-on-surface hover:border-primary transition-colors"
+            to="/favorites"
+          >
+            <span className="material-symbols-outlined text-base">star</span>
+            Open Favorites Watchlist
+          </Link>
+        </div>
       </header>
 
-      {/* Portfolio Metrics Cards */}
-      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-md">
-        <MetricCard icon="wallet" label="Portfolio Value" value={`$${totalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} />
-        <MetricCard icon="payments" label="Invested Capital" value={`$${totalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} />
+      {showAccountConfig && (
+        <section className="glass-panel rounded-xl p-md flex flex-col md:flex-row md:items-center justify-between gap-md border border-primary/30">
+          <form onSubmit={handleSaveAccountConfig} className="flex flex-wrap items-center gap-md">
+            <label className="flex items-center gap-2 text-xs font-data-mono text-on-surface cursor-pointer">
+              <input
+                type="checkbox"
+                checked={portfolioSettings.trackCash}
+                onChange={(e) =>
+                  savePortfolioSettings({
+                    ...portfolioSettings,
+                    trackCash: e.target.checked,
+                  })
+                }
+                className="accent-primary"
+              />
+              Simulate Paper Cash Ledger
+            </label>
+
+            {portfolioSettings.trackCash && (
+              <label className="flex items-center gap-2 text-xs font-data-mono text-on-surface-variant">
+                <span>Starting Cash ($):</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="1000"
+                  value={startingCashDraft}
+                  onChange={(e) => setStartingCashDraft(e.target.value)}
+                  className="w-32 rounded-lg border border-outline-variant/40 bg-surface-container-highest px-2.5 py-1.5 text-on-surface font-data-mono text-xs outline-none focus:border-primary"
+                />
+              </label>
+            )}
+
+            <button
+              type="submit"
+              className="rounded-lg bg-primary px-3 py-1.5 text-on-primary font-data-mono text-xs font-bold cursor-pointer hover:bg-primary-fixed"
+            >
+              Save Cash Settings
+            </button>
+          </form>
+
+          <button
+            type="button"
+            onClick={handleResetSimulator}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-error/40 bg-error-container/20 px-3 py-1.5 font-data-mono text-xs text-error cursor-pointer hover:bg-error-container/35 w-fit"
+          >
+            <span className="material-symbols-outlined text-base">restart_alt</span>
+            Reset All Trades ($100k Cash)
+          </button>
+        </section>
+      )}
+
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-md">
         <div className="glass-panel rounded-xl p-md flex items-center gap-3">
-          <span className={`material-symbols-outlined ${totalReturn >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-            {totalReturn >= 0 ? 'trending_up' : 'trending_down'}
-          </span>
-          <div>
-            <div className="font-label-sm text-label-sm text-on-surface-variant uppercase">Total return</div>
-            <div className={`font-headline-md text-headline-md mt-1 ${totalReturn >= 0 ? 'text-emerald-300' : 'text-red-300'}`}>
-              {totalReturn >= 0 ? '+' : ''}${totalReturn.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          <span className="material-symbols-outlined text-primary">account_balance</span>
+          <div className="min-w-0">
+            <div className="font-label-sm text-label-sm text-on-surface-variant uppercase">
+              {portfolioSettings.trackCash ? 'Total Account Value' : 'Portfolio Value'}
+            </div>
+            <div className="font-headline-md text-headline-md mt-1 text-on-surface truncate">
+              {fmtUsd(ledger.totalAccountValue)}
+            </div>
+            <div
+              className={`font-data-mono text-[11px] mt-0.5 ${
+                ledger.totalDayChange >= 0 ? 'text-emerald-300' : 'text-red-300'
+              }`}
+            >
+              Today: {fmtUsd(ledger.totalDayChange, true)} ({ledger.totalDayChangePercent >= 0 ? '+' : ''}
+              {ledger.totalDayChangePercent.toFixed(2)}%)
             </div>
           </div>
         </div>
-        <MetricCard
-          icon="percent"
-          label="Return Percentage"
-          value={`${totalReturnPercent >= 0 ? '+' : ''}${totalReturnPercent.toFixed(2)}%`}
-          valueClass={totalReturnPercent >= 0 ? 'text-emerald-300' : 'text-red-300'}
-        />
+
+        <div className="glass-panel rounded-xl p-md flex items-center gap-3">
+          <span className="material-symbols-outlined text-primary">payments</span>
+          <div className="min-w-0">
+            <div className="font-label-sm text-label-sm text-on-surface-variant uppercase">
+              {portfolioSettings.trackCash ? 'Equity / Paper Cash' : 'Invested Cost Basis'}
+            </div>
+            <div className="font-headline-md text-headline-md mt-1 text-on-surface truncate">
+              {fmtUsd(ledger.totalHoldingsValue)}
+            </div>
+            <div className="font-data-mono text-[11px] text-on-surface-variant mt-0.5">
+              {portfolioSettings.trackCash
+                ? `Cash: ${fmtUsd(ledger.cashBalance)}`
+                : `Cost: ${fmtUsd(ledger.totalCost)}`}
+            </div>
+          </div>
+        </div>
+
+        <div className="glass-panel rounded-xl p-md flex items-center gap-3">
+          <span
+            className={`material-symbols-outlined ${
+              ledger.totalUnrealizedPnL >= 0 ? 'text-emerald-400' : 'text-red-400'
+            }`}
+          >
+            {ledger.totalUnrealizedPnL >= 0 ? 'trending_up' : 'trending_down'}
+          </span>
+          <div className="min-w-0">
+            <div className="font-label-sm text-label-sm text-on-surface-variant uppercase">
+              Unrealized P&amp;L
+            </div>
+            <div
+              className={`font-headline-md text-headline-md mt-1 truncate ${
+                ledger.totalUnrealizedPnL >= 0 ? 'text-emerald-300' : 'text-red-300'
+              }`}
+            >
+              {fmtUsd(ledger.totalUnrealizedPnL, true)}
+            </div>
+            <div
+              className={`font-data-mono text-[11px] mt-0.5 ${
+                ledger.totalUnrealizedPercent >= 0 ? 'text-emerald-300' : 'text-red-300'
+              }`}
+            >
+              {ledger.totalUnrealizedPercent >= 0 ? '+' : ''}
+              {ledger.totalUnrealizedPercent.toFixed(2)}% on {fmtUsd(ledger.totalCost)} cost
+            </div>
+          </div>
+        </div>
+
+        <div className="glass-panel rounded-xl p-md flex items-center gap-3">
+          <span className="material-symbols-outlined text-primary">workspace_premium</span>
+          <div className="min-w-0">
+            <div className="font-label-sm text-label-sm text-on-surface-variant uppercase">
+              Realized + Dividends
+            </div>
+            <div
+              className={`font-headline-md text-headline-md mt-1 truncate ${
+                ledger.totalNetProfit >= 0 ? 'text-emerald-300' : 'text-red-300'
+              }`}
+            >
+              {fmtUsd(ledger.totalNetProfit, true)}
+            </div>
+            <div className="font-data-mono text-[11px] text-on-surface-variant mt-0.5">
+              Realized {fmtUsd(ledger.totalRealizedPnL, true)} · Div {fmtUsd(ledger.totalDividends)}
+            </div>
+          </div>
+        </div>
       </section>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-gutter">
-        {/* Left column: Holdings and Transactions */}
+        <div className="xl:col-span-8">
+          <PortfolioPerformanceChart
+            series={activeAnalytics?.performance_series || []}
+            metrics={activeAnalytics?.metrics || null}
+            period={analyticsPeriod}
+            benchmark={analyticsBenchmark}
+            onPeriodChange={setAnalyticsPeriod}
+            onBenchmarkChange={setAnalyticsBenchmark}
+            isLoading={isFetchingAnalytics}
+          />
+        </div>
+        <div className="xl:col-span-4">
+          <AllocationCharts
+            holdings={ledger.holdings}
+            sectorAllocation={activeAnalytics?.sector_allocation || []}
+            cashBalance={ledger.cashBalance}
+            trackCash={portfolioSettings.trackCash}
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-gutter">
         <div className="xl:col-span-7 flex flex-col gap-md">
-          {/* Holdings summary table */}
-          <section className="glass-panel rounded-xl p-lg flex flex-col gap-md">
-            <div className="flex items-center justify-between gap-md">
-              <div className="flex items-center gap-3">
-                <span className="material-symbols-outlined text-primary">analytics</span>
-                <h2 className="font-headline-md text-headline-md text-on-surface">Holdings Summary</h2>
+          <HoldingsTable
+            holdings={ledger.holdings}
+            assetAnalyticsMap={assetAnalyticsMap}
+            isFetchingPrices={isFetchingAnalytics}
+            priceError={priceError}
+            onRefreshPrices={() => setRefreshTrigger((c) => c + 1)}
+            onQuickTrade={handleQuickTrade}
+          />
+
+          <OrderTicket
+            key={quickFillRequest?.nonce || 'order-ticket'}
+            holdings={ledger.holdings}
+            cashBalance={ledger.cashBalance}
+            trackCash={portfolioSettings.trackCash}
+            quickFillRequest={quickFillRequest}
+            onSubmitTransaction={handleAddTransaction}
+          />
+
+          <RebalanceWhatIfPanel
+            holdings={ledger.holdings}
+            assetAnalyticsMap={assetAnalyticsMap}
+            metrics={activeAnalytics?.metrics || null}
+            correlations={activeAnalytics?.correlations || null}
+            cashBalance={ledger.cashBalance}
+            trackCash={portfolioSettings.trackCash}
+            riskProfile={profile.riskProfile}
+            onExecuteTrades={handleBatchExecuteTrades}
+          />
+
+          {ledger.closedPositions.length > 0 && (
+            <section className="glass-panel rounded-xl p-lg flex flex-col gap-sm">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-primary text-base">inventory_2</span>
+                <h3 className="font-label-sm text-label-sm uppercase text-on-surface">
+                  Closed Positions History
+                </h3>
               </div>
-              <button
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-outline-variant/40 hover:border-primary text-on-surface-variant hover:text-primary transition-colors cursor-pointer disabled:opacity-50"
-                onClick={() => setRefreshTrigger((c) => c + 1)}
-                disabled={isFetchingPrices || holdings.length === 0}
-                title="Refresh Prices"
-                type="button"
-              >
-                <span className={`material-symbols-outlined text-base ${isFetchingPrices ? 'animate-spin' : ''}`}>
-                  refresh
-                </span>
-              </button>
-            </div>
-
-            {priceError && (
-              <div className="rounded-lg border border-error/30 bg-error-container/20 p-sm text-error font-body-md text-body-md flex items-center gap-2">
-                <span className="material-symbols-outlined text-sm">error</span>
-                <span>{priceError}</span>
-              </div>
-            )}
-
-            {holdings.length === 0 ? (
-              <p className="font-body-md text-body-md text-on-surface-variant py-md text-center border border-dashed border-outline-variant/20 rounded-lg">
-                No stock holdings recorded. Use the form below to add a transaction.
-              </p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-outline-variant/30 text-on-surface-variant font-data-mono text-xs">
-                      <th className="py-3 pr-2">Asset</th>
-                      <th className="py-3 px-2 text-right">Shares</th>
-                      <th className="py-3 px-2 text-right">Avg Cost</th>
-                      <th className="py-3 px-2 text-right">Live Price</th>
-                      <th className="py-3 px-2 text-right">Market Value</th>
-                      <th className="py-3 pl-2 text-right">Gain/Loss</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {holdings.map((h) => (
-                      <tr className="border-b border-outline-variant/10 hover:bg-surface-container/30 transition-colors" key={h.symbol}>
-                        <td className="py-3 pr-2">
-                          <Link className="font-data-mono text-primary font-bold hover:underline" to={`/analysis?symbol=${encodeURIComponent(h.symbol)}`}>
-                            {h.symbol}
-                          </Link>
-                        </td>
-                        <td className="py-3 px-2 text-right font-data-mono">{h.shares}</td>
-                        <td className="py-3 px-2 text-right font-data-mono">${h.averagePrice.toFixed(2)}</td>
-                        <td className="py-3 px-2 text-right font-data-mono">${h.currentPrice.toFixed(2)}</td>
-                        <td className="py-3 px-2 text-right font-data-mono font-bold">${h.marketValue.toFixed(2)}</td>
-                        <td className={`py-3 pl-2 text-right font-data-mono font-bold ${h.gainLoss >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                          {h.gainLoss >= 0 ? '+' : ''}${h.gainLoss.toFixed(2)}
-                          <div className="text-[10px] opacity-80">({h.gainLossPercent >= 0 ? '+' : ''}{h.gainLossPercent.toFixed(1)}%)</div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-
-          {/* Add transaction form */}
-          <section className="glass-panel rounded-xl p-lg flex flex-col gap-md">
-            <div className="flex items-center gap-3">
-              <span className="material-symbols-outlined text-primary">add_card</span>
-              <h2 className="font-headline-md text-headline-md text-on-surface">Add Transaction</h2>
-            </div>
-
-            <form className="flex flex-col gap-md" onSubmit={handleAddTransaction}>
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-md">
-                <label className="flex flex-col gap-2">
-                  <span className="font-label-sm text-label-sm text-on-surface-variant uppercase">Ticker</span>
-                  <StockAutocompleteInput
-                    className="w-full rounded-lg border border-outline-variant/40 bg-surface-container-highest px-3 py-2 text-on-surface outline-none focus:border-primary font-data-mono"
-                    onChange={setFormSymbol}
-                    onSuggestionsChange={setFormSymbolSuggestions}
-                    placeholder="e.g. AAPL or Apple"
-                    required
-                    trailingSlot={null}
-                    value={formSymbol}
-                  />
-                </label>
-                <label className="flex flex-col gap-2">
-                  <span className="font-label-sm text-label-sm text-on-surface-variant uppercase">Shares</span>
-                  <input
-                    className="rounded-lg border border-outline-variant/40 bg-surface-container-highest px-3 py-2 text-on-surface outline-none focus:border-primary font-data-mono"
-                    min="0.0001"
-                    step="any"
-                    onChange={(event) => setFormShares(event.target.value)}
-                    placeholder="Quantity"
-                    type="number"
-                    value={formShares}
-                    required
-                  />
-                </label>
-                <label className="flex flex-col gap-2">
-                  <span className="font-label-sm text-label-sm text-on-surface-variant uppercase">Buy Price ($)</span>
-                  <input
-                    className="rounded-lg border border-outline-variant/40 bg-surface-container-highest px-3 py-2 text-on-surface outline-none focus:border-primary font-data-mono"
-                    min="0"
-                    step="any"
-                    onChange={(event) => setFormPrice(event.target.value)}
-                    placeholder="Price per share"
-                    type="number"
-                    value={formPrice}
-                    required
-                  />
-                </label>
-                <label className="flex flex-col gap-2">
-                  <span className="font-label-sm text-label-sm text-on-surface-variant uppercase">Date</span>
-                  <input
-                    className="rounded-lg border border-outline-variant/40 bg-surface-container-highest px-3 py-2 text-on-surface outline-none focus:border-primary font-data-mono"
-                    onChange={(event) => setFormDate(event.target.value)}
-                    type="date"
-                    value={formDate}
-                    required
-                  />
-                </label>
-              </div>
-
-              <div className="flex items-center justify-between gap-md mt-sm">
-                {formError && <span className="font-label-sm text-label-sm text-error">{formError}</span>}
-                <button
-                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-on-primary hover:bg-primary-fixed transition-colors font-label-sm text-label-sm cursor-pointer ml-auto disabled:opacity-50 disabled:cursor-not-allowed"
-                  type="submit"
-                  disabled={isAdding}
-                >
-                  <span className={`material-symbols-outlined text-base ${isAdding ? 'animate-spin' : ''}`}>
-                    {isAdding ? 'sync' : 'add'}
-                  </span>
-                  {isAdding ? 'Verifying Ticker...' : 'Record buy'}
-                </button>
-              </div>
-            </form>
-          </section>
-
-          {/* Transaction history list */}
-          <section className="glass-panel rounded-xl p-lg flex flex-col gap-md">
-            <div className="flex items-center gap-3">
-              <span className="material-symbols-outlined text-primary">receipt_long</span>
-              <h2 className="font-headline-md text-headline-md text-on-surface">Transaction Log</h2>
-            </div>
-
-            {transactions.length === 0 ? (
-              <p className="font-body-md text-body-md text-on-surface-variant">No transaction history recorded yet.</p>
-            ) : (
-              <div className="flex flex-col gap-sm max-h-80 overflow-y-auto pr-xs">
-                {transactions.map((tx) => (
-                  <div className="rounded-lg border border-outline-variant/20 bg-surface-container/60 p-md flex items-center justify-between gap-md" key={tx.id}>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-data-mono text-data-mono text-primary font-bold">{tx.symbol}</span>
-                        <span className="rounded bg-primary/10 border border-primary/20 px-1.5 py-0.5 font-data-mono text-[10px] text-primary uppercase">
-                          Buy
-                        </span>
-                      </div>
-                      <div className="font-data-mono text-[11px] text-on-surface-variant mt-1">
-                        {tx.shares} shares @ ${tx.price.toFixed(2)} on {tx.date}
-                      </div>
-                    </div>
-                    <button
-                      className="text-on-surface-variant hover:text-error transition-colors cursor-pointer"
-                      onClick={() => handleDeleteTransaction(tx.id)}
-                      title="Delete transaction"
-                      type="button"
-                    >
-                      <span className="material-symbols-outlined text-base">delete</span>
-                    </button>
+              <div className="flex flex-wrap gap-sm">
+                {ledger.closedPositions.map((cp) => (
+                  <div
+                    key={cp.symbol}
+                    className="rounded-lg border border-outline-variant/20 bg-surface-container/50 px-3 py-2 font-data-mono text-xs flex items-center gap-3"
+                  >
+                    <span className="font-bold text-primary">{cp.symbol}</span>
+                    <span className={cp.realizedPnL >= 0 ? 'text-emerald-300' : 'text-red-300'}>
+                      Realized {fmtUsd(cp.realizedPnL, true)}
+                    </span>
+                    {cp.dividendsReceived > 0 && (
+                      <span className="text-on-surface-variant">Div {fmtUsd(cp.dividendsReceived)}</span>
+                    )}
                   </div>
                 ))}
               </div>
-            )}
-          </section>
+            </section>
+          )}
         </div>
 
-        {/* Right column: AI Advisor and Lists */}
         <div className="xl:col-span-5 flex flex-col gap-md">
-          {/* AI Advisor Panel */}
           <section className="glass-panel rounded-xl p-lg flex flex-col gap-md">
             <div className="flex items-center justify-between gap-md">
               <div className="flex items-center gap-3">
                 <span className="material-symbols-outlined text-primary">psychology</span>
                 <h2 className="font-headline-md text-headline-md text-on-surface">AI Portfolio Advisor</h2>
               </div>
-              {advisorReport && (
-                <button
-                  className="text-on-surface-variant hover:text-error transition-colors cursor-pointer font-data-mono text-xs"
-                  onClick={handleClearAdvisorReport}
-                  type="button"
-                >
-                  Reset
-                </button>
-              )}
+              <div className="flex items-center gap-2">
+                {advisorReport && (
+                  <>
+                    <button
+                      className="text-primary hover:underline cursor-pointer font-data-mono text-xs disabled:opacity-50"
+                      onClick={handleGenerateAdvisorReport}
+                      disabled={isAnalyzing}
+                      type="button"
+                    >
+                      {isAnalyzing ? 'Refreshing...' : 'Re-run'}
+                    </button>
+                    <button
+                      className="text-on-surface-variant hover:text-error transition-colors cursor-pointer font-data-mono text-xs"
+                      onClick={handleClearAdvisorReport}
+                      type="button"
+                    >
+                      Reset
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
 
+            {(activeAnalytics?.metrics || advisorReport) && (
+              <div className="rounded-lg border border-outline-variant/20 bg-surface-container/60 p-md">
+                <div className="flex items-center justify-between gap-md mb-xs">
+                  <div>
+                    <span className="font-label-sm text-xs text-on-surface-variant uppercase">
+                      Diversification Score
+                    </span>
+                    {activeAnalytics?.metrics && (
+                      <div className="font-data-mono text-[10px] text-on-surface-variant mt-0.5">
+                        Pos HHI {activeAnalytics.metrics.position_hhi_score} · Sector HHI{' '}
+                        {activeAnalytics.metrics.sector_hhi_score}
+                      </div>
+                    )}
+                  </div>
+                  <span
+                    className="font-data-mono text-sm font-bold"
+                    style={{
+                      color: getScoreColor(
+                        activeAnalytics?.metrics?.diversification_score ??
+                          advisorReport?.diversification_score ??
+                          0,
+                      ),
+                    }}
+                  >
+                    {activeAnalytics?.metrics?.diversification_score ??
+                      advisorReport?.diversification_score ??
+                      0}
+                    /100
+                  </span>
+                </div>
+                <div className="w-full bg-surface-container-highest rounded-full h-2">
+                  <div
+                    className="h-2 rounded-full transition-all duration-500"
+                    style={{
+                      width: `${
+                        activeAnalytics?.metrics?.diversification_score ??
+                        advisorReport?.diversification_score ??
+                        0
+                      }%`,
+                      backgroundColor: getScoreColor(
+                        activeAnalytics?.metrics?.diversification_score ??
+                          advisorReport?.diversification_score ??
+                          0,
+                      ),
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
             {advisorError && (
-              <div className="rounded-lg border border-error/30 bg-error-container/20 p-md text-error font-body-md text-body-md">
+              <div className="rounded-lg border border-error/30 bg-error-container/20 p-md text-error font-body-md text-sm">
                 {advisorError}
               </div>
             )}
 
             {!advisorReport ? (
-              <div className="flex flex-col gap-md items-center py-lg text-center">
-                <p className="font-body-md text-body-md text-on-surface-variant max-w-[380px]">
-                  Run a complete health check to analyze diversification scores, collective news sentiment, and strategic investment rebalancing notes.
+              <div className="flex flex-col gap-md items-center py-md text-center">
+                <p className="font-body-md text-sm text-on-surface-variant max-w-[380px]">
+                  Run an AI risk check tailored to your <strong>{profile.riskProfile}</strong> profile to evaluate news sentiment risk across holdings and get rebalancing notes.
                 </p>
                 <button
-                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-3 text-on-primary hover:bg-primary-fixed transition-colors font-label-sm text-label-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed mt-2"
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-on-primary hover:bg-primary-fixed transition-colors font-label-sm text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   onClick={handleGenerateAdvisorReport}
-                  disabled={isAnalyzing || holdings.length === 0}
+                  disabled={isAnalyzing || ledger.holdings.length === 0}
                   type="button"
                 >
                   <span className={`material-symbols-outlined text-base ${isAnalyzing ? 'animate-spin' : ''}`}>
                     {isAnalyzing ? 'sync' : 'bolt'}
                   </span>
-                  {isAnalyzing ? 'Analyzing Portfolio' : 'Generate Advisor Report'}
+                  {isAnalyzing ? 'Analyzing Portfolio...' : 'Generate AI Advisor Report'}
                 </button>
               </div>
             ) : (
               <div className="flex flex-col gap-md">
-                {/* Diversification Score progress bar */}
-                <div className="rounded-lg border border-outline-variant/20 bg-surface-container/60 p-md">
-                  <div className="flex items-center justify-between gap-md mb-xs">
-                    <span className="font-label-sm text-label-sm text-on-surface-variant uppercase">Diversification Score</span>
-                    <span className="font-data-mono text-data-mono font-bold" style={{ color: getScoreColor(advisorReport.diversification_score) }}>
-                      {advisorReport.diversification_score}/100
-                    </span>
-                  </div>
-                  <div className="w-full bg-surface-container-highest rounded-full h-2">
-                    <div
-                      className="h-2 rounded-full transition-all duration-500"
-                      style={{
-                        width: `${advisorReport.diversification_score}%`,
-                        backgroundColor: getScoreColor(advisorReport.diversification_score),
-                      }}
-                    />
-                  </div>
-                </div>
-
-                {/* Sentiment Risk Badge */}
                 <div className="flex items-center justify-between gap-md rounded-lg border border-outline-variant/20 bg-surface-container/60 p-md">
-                  <span className="font-label-sm text-label-sm text-on-surface-variant uppercase">Collective Sentiment Risk</span>
-                  <span className={`rounded px-2.5 py-1 font-label-sm text-label-sm uppercase border ${getSentimentRiskColor(advisorReport.sentiment_risk)}`}>
+                  <span className="font-label-sm text-xs text-on-surface-variant uppercase">
+                    Collective Sentiment Risk
+                  </span>
+                  <span
+                    className={`rounded px-2.5 py-1 font-label-sm text-xs uppercase border ${getSentimentRiskColor(
+                      advisorReport.sentiment_risk,
+                    )}`}
+                  >
                     {advisorReport.sentiment_risk} Risk
                   </span>
                 </div>
 
-                {/* Report Summary */}
-                <p className="font-body-md text-body-md text-on-surface leading-relaxed border-b border-outline-variant/10 pb-md">
+                <p className="font-body-md text-sm text-on-surface leading-relaxed border-b border-outline-variant/10 pb-md">
                   {advisorReport.summary}
                 </p>
 
-                {/* Advisory Notes List */}
                 <div className="flex flex-col gap-sm">
-                  <span className="font-label-sm text-label-sm text-on-surface-variant uppercase">Strategic Advisory Notes</span>
+                  <span className="font-label-sm text-xs text-on-surface-variant uppercase">
+                    Strategic Advisory Notes
+                  </span>
                   {advisorReport.advisory_notes.map((note, idx) => (
-                    <div className="flex gap-2 text-on-surface-variant font-body-md text-body-md" key={idx}>
-                      <span className="material-symbols-outlined text-primary text-base mt-1 flex-shrink-0">campaign</span>
+                    <div className="flex gap-2 text-on-surface-variant font-body-md text-sm" key={idx}>
+                      <span className="material-symbols-outlined text-primary text-base mt-0.5 shrink-0">
+                        campaign
+                      </span>
                       <span className="flex-1">{note}</span>
                     </div>
                   ))}
@@ -571,22 +723,96 @@ export default function Portfolio() {
             )}
           </section>
 
-          {/* Cached Analyses */}
+          <section className="glass-panel rounded-xl p-lg flex flex-col gap-md">
+            <div className="flex items-center justify-between gap-sm">
+              <div className="flex items-center gap-3">
+                <span className="material-symbols-outlined text-primary">receipt_long</span>
+                <h2 className="font-headline-md text-headline-md text-on-surface">Transaction Log</h2>
+              </div>
+              <span className="font-data-mono text-xs text-on-surface-variant">
+                {transactions.length} entries
+              </span>
+            </div>
+
+            {transactions.length === 0 ? (
+              <p className="font-body-md text-sm text-on-surface-variant">
+                No transactions recorded yet.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-sm max-h-80 overflow-y-auto pr-xs">
+                {[...transactions].reverse().map((tx) => {
+                  const badgeStyle =
+                    tx.type === 'SELL'
+                      ? 'bg-red-500/15 border-red-400/30 text-red-300'
+                      : tx.type === 'DIVIDEND'
+                        ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
+                        : tx.type === 'DEPOSIT' || tx.type === 'WITHDRAW'
+                          ? 'bg-amber-500/15 border-amber-400/30 text-amber-200'
+                          : 'bg-primary/10 border-primary/25 text-primary';
+
+                  return (
+                    <div
+                      className="rounded-lg border border-outline-variant/20 bg-surface-container/60 p-sm flex items-center justify-between gap-md"
+                      key={tx.id}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-data-mono text-sm text-primary font-bold">
+                            {tx.symbol}
+                          </span>
+                          <span
+                            className={`rounded border px-1.5 py-0.5 font-data-mono text-[10px] uppercase ${badgeStyle}`}
+                          >
+                            {tx.type}
+                          </span>
+                          {tx.notes && (
+                            <span className="font-data-mono text-[10px] text-on-surface-variant truncate">
+                              · {tx.notes}
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-data-mono text-[11px] text-on-surface-variant mt-1">
+                          {tx.type === 'BUY' || tx.type === 'SELL'
+                            ? `${tx.shares} sh @ $${tx.price.toFixed(2)} ($${(tx.shares * tx.price).toLocaleString(undefined, { maximumFractionDigits: 2 })}) on ${tx.date}`
+                            : `$${tx.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} on ${tx.date}`}
+                        </div>
+                      </div>
+                      <button
+                        className="text-on-surface-variant hover:text-error transition-colors cursor-pointer shrink-0"
+                        onClick={() => deleteTransaction(tx.id)}
+                        title="Delete transaction"
+                        type="button"
+                      >
+                        <span className="material-symbols-outlined text-base">delete</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
           <section className="glass-panel rounded-xl p-lg flex flex-col gap-md">
             <div className="flex items-center gap-3">
               <span className="material-symbols-outlined text-primary">history</span>
               <h2 className="font-headline-md text-headline-md text-on-surface">Recent Reports</h2>
             </div>
             {savedAnalyses.length === 0 ? (
-              <p className="font-body-md text-body-md text-on-surface-variant">
+              <p className="font-body-md text-sm text-on-surface-variant">
                 Run an analysis in News Analysis to save a report.
               </p>
             ) : (
               <div className="flex flex-col gap-sm">
                 {savedAnalyses.slice(0, 3).map((record) => (
-                  <article className="rounded-lg border border-outline-variant/20 bg-surface-container/60 p-sm" key={record.id}>
+                  <article
+                    className="rounded-lg border border-outline-variant/20 bg-surface-container/60 p-sm"
+                    key={record.id}
+                  >
                     <div className="flex items-center justify-between gap-sm">
-                      <Link className="font-data-mono text-data-mono text-primary font-bold hover:underline" to={`/analysis?symbol=${encodeURIComponent(record.symbol)}`}>
+                      <Link
+                        className="font-data-mono text-sm text-primary font-bold hover:underline"
+                        to={`/analysis?symbol=${encodeURIComponent(record.symbol)}`}
+                      >
                         {record.symbol}
                       </Link>
                       <span className="font-data-mono text-[10px] text-on-surface-variant">
@@ -602,18 +828,6 @@ export default function Portfolio() {
             )}
           </section>
         </div>
-      </div>
-    </div>
-  );
-}
-
-function MetricCard({ icon, label, value, valueClass = 'text-on-surface' }) {
-  return (
-    <div className="glass-panel rounded-xl p-md flex items-center gap-3">
-      <span className="material-symbols-outlined text-primary">{icon}</span>
-      <div>
-        <div className="font-label-sm text-label-sm text-on-surface-variant uppercase">{label}</div>
-        <div className={`font-headline-md text-headline-md mt-1 ${valueClass}`}>{value}</div>
       </div>
     </div>
   );
