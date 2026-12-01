@@ -445,14 +445,19 @@ export default function Billing() {
       {/* Mock Checkout Modal */}
       {selectedCheckoutPlan && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="mock-checkout-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              closeCheckout();
+            }
+          }}
         >
           <form
             onSubmit={handleCheckoutSubmit}
-            className="w-full max-w-lg rounded-2xl border border-outline-variant/30 bg-surface-container-high p-lg shadow-2xl flex flex-col gap-md"
+            className="w-full max-w-lg max-h-[calc(100vh-2rem)] overflow-y-auto rounded-2xl border border-outline-variant/30 bg-surface-container-high p-md sm:p-lg shadow-2xl flex flex-col gap-md"
           >
             <div className="flex items-start justify-between gap-md">
               <div>
@@ -467,14 +472,14 @@ export default function Billing() {
                 type="button"
                 onClick={closeCheckout}
                 aria-label="Close checkout"
-                className="rounded-lg p-1 text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/40 cursor-pointer"
+                className="rounded-lg p-1 text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/40 cursor-pointer shrink-0"
               >
                 <span className="material-symbols-outlined">close</span>
               </button>
             </div>
 
-            <div className="rounded-xl border border-primary/25 bg-primary/10 p-md flex items-center justify-between gap-4">
-              <div>
+            <div className="rounded-xl border border-primary/25 bg-primary/10 p-sm sm:p-md flex items-center justify-between gap-4">
+              <div className="min-w-0">
                 <div className="font-label-sm text-sm text-on-surface">
                   {selectedCheckoutPlan.name} ({selectedCheckoutPlan.monthlyLimit} analyses / month)
                 </div>
@@ -482,7 +487,7 @@ export default function Billing() {
                   {billingCycle} billing cycle
                 </div>
               </div>
-              <div className="font-headline-md text-2xl text-primary font-bold">
+              <div className="font-headline-md text-2xl text-primary font-bold shrink-0">
                 ${checkoutChargeUsd.toFixed(2)}
               </div>
             </div>
@@ -543,7 +548,7 @@ export default function Billing() {
               Demo mode: No real card is charged. Plan limits and mock receipts are saved to SQLite.
             </p>
 
-            <div className="flex items-center justify-end gap-sm pt-xs">
+            <div className="flex flex-wrap items-center justify-end gap-sm pt-xs">
               <button
                 type="button"
                 onClick={closeCheckout}

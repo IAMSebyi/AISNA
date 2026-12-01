@@ -59,6 +59,13 @@
   --spacing-lg: 32px;
   --spacing-base: 4px;
 
+  /* Keep standard container max-w-* sizes from colliding with custom --spacing-xs..xl tokens */
+  --max-width-xs: 20rem;
+  --max-width-sm: 24rem;
+  --max-width-md: 28rem;
+  --max-width-lg: 32rem;
+  --max-width-xl: 36rem;
+
   --font-label-sm: "Inter";
   --font-data-mono: "JetBrains Mono";
   --font-headline-lg: "Inter";
