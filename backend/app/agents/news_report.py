@@ -123,7 +123,7 @@ class NewsReportAgent(BaseAgent[NewsReportRequest, NewsReportAgentResult]):
         report.summary.source_count = len(relevant_articles)
         report.sentiment.symbol = symbol
         report.sentiment.source_count = len(relevant_articles)
-        self._validate_report(report, source_count=len(relevant_articles))
+        self._validate_report(report, relevant_articles=relevant_articles)
 
         return report
 
@@ -172,13 +172,22 @@ class NewsReportAgent(BaseAgent[NewsReportRequest, NewsReportAgentResult]):
 
         return True
 
-    def _validate_report(self, report: NewsReportAgentResult, *, source_count: int) -> None:
-        citation_indexes = {citation.article_index for citation in report.summary.citations}
-        invalid_citation_indexes = [
-            index for index in citation_indexes if index < 1 or index > source_count
-        ]
-        if invalid_citation_indexes:
-            raise LLMServiceError("News report response referenced an unknown article citation.")
+    def _validate_report(
+        self,
+        report: NewsReportAgentResult,
+        *,
+        relevant_articles: list[NewsArticleForSummary],
+    ) -> None:
+        source_count = len(relevant_articles)
+        for citation in report.summary.citations:
+            if citation.article_index < 1 or citation.article_index > source_count:
+                raise LLMServiceError("News report response referenced an unknown article citation.")
+            expected_url = (relevant_articles[citation.article_index - 1].url or "").strip()
+            citation_url = (citation.url or "").strip()
+            if citation_url != expected_url:
+                raise LLMServiceError(
+                    "News report response citation URL does not match the referenced article."
+                )
 
         if len(report.sentiment.article_sentiments) != source_count:
             raise LLMServiceError("News report response did not include sentiment for every article.")

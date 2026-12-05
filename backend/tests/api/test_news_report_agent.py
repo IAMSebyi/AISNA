@@ -92,7 +92,9 @@ async def test_news_report_agent_generates_and_normalizes_report():
 
 @pytest.mark.anyio
 async def test_news_report_agent_includes_provider_sentiment_and_filters_irrelevant_articles():
-    llm_client = FakeLLMClient(make_report_payload(article_count=1))
+    payload = make_report_payload(article_count=1)
+    payload["summary"]["citations"][0]["url"] = "https://example.com/apple-services"
+    llm_client = FakeLLMClient(payload)
     agent = NewsReportAgent(llm_client=llm_client)
     request = NewsReportRequest(
         symbol="AAPL",
@@ -154,6 +156,26 @@ async def test_news_report_agent_rejects_unknown_citation_index():
 
 
 @pytest.mark.anyio
+async def test_news_report_agent_rejects_fabricated_citation_url():
+    payload = make_report_payload(article_count=1)
+    payload["summary"]["citations"][0]["url"] = "https://hallucinated.example.com/fake"
+    agent = NewsReportAgent(llm_client=FakeLLMClient(payload))
+
+    with pytest.raises(LLMServiceError, match="citation URL"):
+        await agent.run(make_request(article_count=1))
+
+
+@pytest.mark.anyio
+async def test_news_report_agent_rejects_mismatched_article_citation_url():
+    payload = make_report_payload(article_count=2)
+    payload["summary"]["citations"][0]["url"] = "https://example.com/apple-2"
+    agent = NewsReportAgent(llm_client=FakeLLMClient(payload))
+
+    with pytest.raises(LLMServiceError, match="citation URL"):
+        await agent.run(make_request(article_count=2))
+
+
+@pytest.mark.anyio
 async def test_news_report_agent_forwards_importance_and_effective_weight_to_llm():
     request = NewsReportRequest(
         symbol="AAPL",
@@ -184,7 +206,9 @@ async def test_news_report_agent_forwards_importance_and_effective_weight_to_llm
             },
         ],
     )
-    llm_client = FakeLLMClient(make_report_payload(article_count=2))
+    payload = make_report_payload(article_count=2)
+    payload["summary"]["citations"][0]["url"] = "https://example.com/aapl-structural"
+    llm_client = FakeLLMClient(payload)
     agent = NewsReportAgent(llm_client=llm_client)
 
     await agent.run(request)
