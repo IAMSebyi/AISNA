@@ -67,7 +67,7 @@ jobs:
           cache-dependency-path: backend/requirements.txt
 
       - name: Install ruff
-        run: pip install ruff
+        run: pip install ruff==0.15.17
 
       - name: Run ruff
         working-directory: backend
