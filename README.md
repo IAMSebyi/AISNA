@@ -349,11 +349,15 @@ Run the deterministic CI suite from the `backend` directory:
 pytest tests/evaluation -v
 ```
 
+> **What the CI gate covers:** `pytest tests/evaluation` uses a deterministic `BenchmarkLLMClient` instead of OpenAI. It verifies the evaluation logic and the C3 threshold (fails below 80% accuracy), but it does **not** detect quality regressions of the real model or prompts. Use the live benchmark below for that.
+
 Run a live OpenAI benchmark check against `real_news_benchmark.json` (`OPENAI_API_KEY` required):
 
 ```bash
 python -m app.jobs.run_live_benchmark --output .cache/live_benchmark_report.json
 ```
+
+The same check can be started from GitHub: **Actions → Live Benchmark → Run workflow** (requires the `OPENAI_API_KEY` repository secret). The job fails if accuracy drops below the threshold or p90 latency exceeds 5s, and uploads the JSON report as an artifact.
 
 Evaluation files:
 
@@ -402,6 +406,8 @@ The project uses GitHub Actions for continuous integration. The pipeline runs au
 - **Frontend Build** — runs `npm run lint`, `npm test -- --run`, and `npm run build`
 
 Pipeline configuration: [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
+
+A separate, manually triggered **Live Benchmark** workflow ([`.github/workflows/live-benchmark.yml`](.github/workflows/live-benchmark.yml)) runs the real OpenAI evaluation on the 45-article benchmark. It is not part of the automatic pipeline, to avoid spending tokens on every push.
 
 ## AI Tools
 

@@ -16,8 +16,11 @@ pytest tests/evaluation -v
 ```
 
 These CI tests do not call OpenAI (`BenchmarkLLMClient` / fixture outputs keep CI fast and token-free).
+They validate the evaluation logic and thresholds, not the quality of the real model: a prompt or model regression is only caught by the live benchmark.
 To evaluate `NewsReportAgent` and `NewsImportanceAgent` live against OpenAI on the 45-article benchmark (`OPENAI_API_KEY` required):
 
 ```bash
 python -m app.jobs.run_live_benchmark --output .cache/live_benchmark_report.json
 ```
+
+Or from GitHub: **Actions → Live Benchmark → Run workflow** (`.github/workflows/live-benchmark.yml`, uses the `OPENAI_API_KEY` repository secret).
