@@ -14,6 +14,7 @@ import { isFavoriteTicker, toggleFavoriteTicker } from '../services/favoritesSto
 import { addSearchHistoryItem, clearSearchHistory, getSearchHistory } from '../services/searchHistoryStorage';
 import {
   fetchStockNews,
+  isFallbackArticle,
   isValidStockSymbol,
   normalizeStockSymbol,
   resolveStockSymbolInput,
@@ -141,6 +142,7 @@ function emptyArticle() {
     category: '',
     relevance_score: null,
     sentiment_score: null,
+    fallback: false,
   };
 }
 
@@ -280,14 +282,18 @@ export default function Analysis() {
   const symbolIsValid = isValidStockSymbol(symbol);
   const isCurrentTickerFavorite = symbolIsValid && isFavoriteTicker(normalizedSymbol);
 
+  const hasAnalyzableArticles = useMemo(() => {
+    return articles.some((article) => String(article.title || '').trim() && !isFallbackArticle(article));
+  }, [articles]);
+
   const canSubmit = useMemo(() => {
-    return symbolIsValid && articles.some((article) => String(article.title || '').trim());
-  }, [articles, symbolIsValid]);
+    return symbolIsValid && hasAnalyzableArticles;
+  }, [hasAnalyzableArticles, symbolIsValid]);
 
   const updateArticle = (index, field, value) => {
     setArticles((current) =>
       current.map((article, articleIndex) =>
-        articleIndex === index ? { ...article, [field]: value } : article,
+        articleIndex === index ? { ...article, [field]: value, fallback: false } : article,
       ),
     );
   };
@@ -328,8 +334,8 @@ export default function Analysis() {
 
   const applyFetchedArticles = (fetchedArticles, targetSymbol) => {
     setNewsArticles(fetchedArticles);
-    if (fetchedArticles.some((article) => article.source === 'Alpha Vantage Fallback')) {
-      setNewsNotice('The news provider did not return live articles, so a fallback item is shown.');
+    if (fetchedArticles.some((article) => isFallbackArticle(article))) {
+      setNewsNotice('The news provider did not return live articles, so a fallback placeholder is shown and analysis is disabled.');
     }
     setShowArticleEditor(false);
     setArticles(fetchedArticles.map((article) => ({
@@ -347,6 +353,7 @@ export default function Analysis() {
       importance_tier: article.importance_tier || null,
       importance_score: typeof article.importance_score === 'number' ? article.importance_score : null,
       importance_reason: article.importance_reason || '',
+      fallback: Boolean(article.fallback),
     })));
     setLastFetchedSymbol(targetSymbol);
     setSearchHistory(addSearchHistoryItem(targetSymbol));
@@ -495,7 +502,7 @@ export default function Analysis() {
     setActiveResultPanel('');
 
     const payloadArticles = articles
-      .filter((article) => String(article.title || '').trim())
+      .filter((article) => String(article.title || '').trim() && !isFallbackArticle(article))
       .map((article) => {
         const cleaned = {
           title: String(article.title || '').trim(),

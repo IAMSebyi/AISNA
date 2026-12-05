@@ -9,6 +9,12 @@ export function isValidStockSymbol(symbol) {
   return SYMBOL_PATTERN.test(normalizeStockSymbol(symbol));
 }
 
+export function isFallbackArticle(article) {
+  return Boolean(article?.fallback)
+    || article?.source === 'Alpha Vantage Fallback'
+    || String(article?.title || '').toLowerCase().includes('news temporarily unavailable');
+}
+
 async function requestStockJson(url, fetchOptions, unavailableMessage) {
   let response;
   try {

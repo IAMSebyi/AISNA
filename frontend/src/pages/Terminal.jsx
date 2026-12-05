@@ -7,7 +7,12 @@ import {
 } from '../services/analysisArchiveStorage';
 import { FAVORITES_CHANGED_EVENT, getFavoriteTickers } from '../services/favoritesStorage';
 import { getSearchHistory } from '../services/searchHistoryStorage';
-import { fetchStockNews, isValidStockSymbol, resolveStockSymbolInput } from '../services/stocksApi';
+import {
+  fetchStockNews,
+  isFallbackArticle,
+  isValidStockSymbol,
+  resolveStockSymbolInput,
+} from '../services/stocksApi';
 import StockAutocompleteInput from '../components/StockAutocompleteInput';
 
 const MAG7_TICKERS = ['AAPL', 'MSFT', 'NVDA', 'GOOGL', 'AMZN', 'META', 'TSLA'];
@@ -282,13 +287,25 @@ function LatestArticlePanel({ article, error, isLoading, symbol }) {
             {article.description || article.content || 'No article summary available.'}
           </p>
           <div className="flex flex-wrap gap-sm">
-            <Link
-              className="inline-flex items-center gap-1 text-primary hover:text-primary-fixed font-label-sm text-label-sm"
-              to={`/analysis?symbol=${encodeURIComponent(symbol)}`}
-            >
-              Analyze {symbol}
-              <span className="material-symbols-outlined text-base">open_in_new</span>
-            </Link>
+            {isFallbackArticle(article) ? (
+              <button
+                className="inline-flex items-center gap-1 text-on-surface-variant/60 font-label-sm text-label-sm cursor-not-allowed"
+                disabled
+                title="Analysis is disabled for fallback placeholder articles."
+                type="button"
+              >
+                Analyze {symbol}
+                <span className="material-symbols-outlined text-base">block</span>
+              </button>
+            ) : (
+              <Link
+                className="inline-flex items-center gap-1 text-primary hover:text-primary-fixed font-label-sm text-label-sm"
+                to={`/analysis?symbol=${encodeURIComponent(symbol)}`}
+              >
+                Analyze {symbol}
+                <span className="material-symbols-outlined text-base">open_in_new</span>
+              </Link>
+            )}
             {article.url && (
               <a
                 className="inline-flex items-center gap-1 text-on-surface-variant hover:text-on-surface font-label-sm text-label-sm"
@@ -348,11 +365,6 @@ async function loadFirstAvailableArticle(tickers) {
   }
 
   throw lastError || new Error('No recent financial articles found.');
-}
-
-function isFallbackArticle(article) {
-  return article?.source === 'Alpha Vantage Fallback'
-    || String(article?.title || '').toLowerCase().includes('news temporarily unavailable');
 }
 
 function pickStableIndex(tickers) {
