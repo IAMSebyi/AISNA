@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     API_V1_STR: str = "/api/v1"
     
     # CORS
-    BACKEND_CORS_ORIGINS: list[str] = ["*"]
+    BACKEND_CORS_ORIGINS: list[str] = ["http://localhost:5173"]
     ALPHA_VANTAGE_API_KEY: str = "demo"
     NEWS_CACHE_TTL_SECONDS: int = 3600
     NEWS_CACHE_DIR: str = ".cache/news"
