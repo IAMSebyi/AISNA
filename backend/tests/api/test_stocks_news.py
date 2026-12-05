@@ -199,6 +199,7 @@ def test_stock_news_maps_alpha_vantage_articles(monkeypatch):
             "published_at": "2026-05-10",
             "description": "Apple services revenue continued to grow.",
             "content": "Apple services revenue continued to grow.",
+            "fallback": False,
         }
     ]
 
@@ -217,6 +218,7 @@ def test_stock_news_returns_fallback_when_all_providers_have_no_articles(monkeyp
     assert articles[0]["title"] == "TSLA news temporarily unavailable"
     assert articles[0]["sentiment"] == "Neutral"
     assert articles[0]["overall_sentiment"] == "Neutral"
+    assert articles[0]["fallback"] is True
 
 
 def test_stock_news_filters_articles_without_requested_company_context(monkeypatch):
@@ -312,6 +314,7 @@ def test_stock_news_falls_back_to_yfinance_on_alpha_vantage_note(monkeypatch):
             "published_at": "2026-05-12",
             "description": "Apple plans to increase iPhone assembly output this quarter.",
             "content": "Apple plans to increase iPhone assembly output this quarter.",
+            "fallback": False,
         }
     ]
 
@@ -570,6 +573,7 @@ def test_stock_news_returns_fallback_when_no_cache_and_rate_limited(monkeypatch)
 
     assert response.status_code == 200
     assert response.json()[0]["source"] == "Alpha Vantage Fallback"
+    assert response.json()[0]["fallback"] is True
 
 
 def test_stock_news_falls_back_to_yfinance_on_http_500(monkeypatch):

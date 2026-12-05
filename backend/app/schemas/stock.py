@@ -26,6 +26,7 @@ class NewsArticle(BaseModel):
     published_at: str | None = None
     description: str | None = None
     content: str | None = None
+    fallback: bool = False
 
 
 class NewsArticleWithImportance(NewsArticle):

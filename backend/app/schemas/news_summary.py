@@ -94,6 +94,7 @@ class NewsArticleForSummary(BaseModel):
     effective_weight: float | None = Field(default=None, ge=0.0, le=1.0)
     importance_tier: Literal["structural", "tactical", "ephemeral"] | None = None
     importance_score: float | None = Field(default=None, ge=0.0, le=1.0)
+    fallback: bool = False
 
     @field_validator("title")
     @classmethod
@@ -122,6 +123,13 @@ class NewsArticleForSummary(BaseModel):
     @classmethod
     def validate_article_text(cls, value: str | None, info) -> str | None:
         return reject_prompt_injection(value, info.field_name)
+
+    @field_validator("fallback")
+    @classmethod
+    def reject_fallback_article(cls, value: bool) -> bool:
+        if value:
+            raise ValueError("Fallback placeholder articles cannot be analyzed.")
+        return value
 
     @model_validator(mode="after")
     def validate_article_has_evidence(self):

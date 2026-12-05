@@ -502,5 +502,6 @@ def _fallback_news(symbol: str) -> list[dict]:
             "published_at": "",
             "description": "No external news feed was returned for this ticker.",
             "content": "No external news feed was returned for this ticker.",
+            "fallback": True,
         }
     ]

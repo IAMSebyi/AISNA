@@ -320,3 +320,27 @@ def test_news_report_endpoint_skips_price_targets_when_disabled(monkeypatch):
     assert rec["valuation_score"] is None
 
 
+def test_news_report_endpoint_rejects_fallback_placeholder_article():
+    response = client.post(
+        "/api/v1/analysis/news-report",
+        json={
+            "symbol": "TSLA",
+            "articles": [
+                {
+                    **sample_article(),
+                    "title": "TSLA news temporarily unavailable",
+                    "source": "Alpha Vantage Fallback",
+                    "url": "",
+                    "published_at": "",
+                    "description": "No external news feed was returned for this ticker.",
+                    "content": "No external news feed was returned for this ticker.",
+                    "fallback": True,
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == 422
+
+
+
