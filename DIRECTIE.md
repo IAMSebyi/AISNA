@@ -48,6 +48,13 @@
 - Nu dezvoltăm execuție directă de tranzacții bursiere / integrare cu brokeri (scopul rămâne informativ și analitic).
 - Nu antrenăm un model propriu de la zero și nu facem fine-tuning pe LLM (folosim prompting structurat și agenți specializați peste modele existente).
 - Nu acoperim instrumente financiare complexe (derivate, opțiuni, crypto nelichid); ne limităm la acțiuni listate (US equities).
+- Nu procesăm plăți reale: nu integrăm procesatori de plăți (Stripe etc.) și nu stocăm date de card.
+
+**Livrabil suplimentar (în afara O1–O3):** modulul de profil și abonamente **simulate** (planuri Free / Normal / Pro / Ultra, cotă lunară de analize, facturi demo), persistat în SQLite (`ProfileRepository`, `endpoints/profile.py`, `Billing.jsx`).
+
+- *De ce:* extinde O3 (preferințele utilizatorului persistate pe backend) și limitează consumul de tokeni OpenAI printr-o cotă lunară de analize (riscul R1).
+- *Limite:* plata este exclusiv demonstrativă: nu se trimite nicio cerere către un procesator, se rețin doar un brand de card și 4 cifre introduse de utilizator, iar UI-ul marchează explicit tot modulul drept simulat.
+- *Trasabilitate:* cerința C6 (secțiunea 7), verificată de `backend/tests/api/test_profile_and_billing.py` și `frontend/src/pages/__tests__/LandingBillingAndProfile.test.jsx`.
 
 ## 3. Stakeholderii
 
@@ -113,6 +120,7 @@
 | C3 | Pipeline-ul CI trebuie să execute suita de evaluare pe cazurile de test și să respingă build-ul dacă acuratețea etichetelor de sentiment scade sub 80%. | should | organizational (NF) | US12 · confirmată de echipă | Previne regresia calității analizei LLM la modificarea prompturilor sau a modelelor. | Job-ul `Backend Evaluation Tests` din `.github/workflows/ci.yml` rulează la fiecare push cu un client determinist (`BenchmarkLLMClient`): validează logica de evaluare și pragul de 80%, **nu** calitatea modelului real. Calitatea modelului se verifică manual cu workflow-ul `Live Benchmark` (`.github/workflows/live-benchmark.yml`, `workflow_dispatch`, secretul `OPENAI_API_KEY`), care pică sub același prag. |
 | C4 | Sistemul trebuie să permită selectarea profilului de risc (Conservative, Balanced, Aggressive) și să reflecte această preferință în ponderile analizei de sentiment și recomandare. | should | product (F) | US14 · confirmată de echipă | Utilizatorii cu aversiune diferită la risc au nevoie de perspective de investiții adaptate profilului lor. | Teste de evaluare din `test_risk_profile_evaluation.py`. |
 | C5 | Interfața grafică trebuie să afișeze corelat graficul istoric de preț cu markeri pentru data fiecărei știri analizate și sentimentul corespunzător. | could | product (F) | US13 · confirmată de echipă | Oferă utilizatorului context vizual direct între evenimentele media și mișcările prețului acțiunii. | Teste automate/manuale pe componenta `StockChart.jsx`. |
+| C6 | Sistemul trebuie să limiteze numărul de analize AI pe lună în funcție de planul de abonament simulat și să refuze o analiză nouă când cota e epuizată, fără a efectua plăți reale. | could | product (F) | R1, O3 · confirmată de echipă | Controlează costul apelurilor OpenAI și demonstrează persistența preferințelor pe backend; plata rămâne demonstrativă. | `test_profile_and_billing.py` (cotă, reset lunar, upgrade de plan) și `LandingBillingAndProfile.test.jsx`. |
 
 ## 8. Primele trei architecture characteristics (dacă ajungeți până aici)
 

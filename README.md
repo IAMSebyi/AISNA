@@ -24,6 +24,7 @@ This project is developed as part of the Software Development Methods / Software
 - Shared SQLite persistence (`database.py`) for incremental hash-deduplicated news caching, `portfolio_transactions`, and `analysis_archive`
 - Exponential half-life time-decay scoring, active importance weighting in recommendations, background sync worker (`NewsCollectorService`), manual sync endpoint (`POST /api/v1/stocks/sync`), and stale cache pruning (`news_decay.py`)
 - Risk profile support (Conservative / Balanced / Aggressive) — adjusts LLM prompt focus per user preference
+- Simulated subscription plans (Free / Normal / Pro / Ultra) with a monthly AI analysis quota persisted in SQLite — **demo only**: no payment processor is called and no card data is stored (supplementary deliverable, see `DIRECTIE.md` C6)
 - Deterministic Buy / Hold / Sell recommendation logic weighted by article `effective_weight`
 - Evaluation workflow covering synthetic cases, risk profiles, importance/decay lifecycle, and a 45-article annotated real-news benchmark (C3 ≥ 80% accuracy, R2 citation integrity, C1 < 5s latency)
 - FastAPI endpoints exposed under `/api/v1`
