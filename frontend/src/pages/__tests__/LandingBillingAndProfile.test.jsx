@@ -36,8 +36,8 @@ function buildBackendProfile(overrides = {}) {
     analysesUsed: 0,
     analysesRemaining: 1,
     billingPeriod: new Date().toISOString().slice(0, 7),
-    paymentBrand: 'Visa',
-    paymentLast4: '4242',
+    paymentBrand: 'Demo card',
+    paymentLast4: '0000',
     renewsAt: '',
     updatedAt: new Date().toISOString(),
     invoices: [],
@@ -160,6 +160,15 @@ describe('Landing page, Mock Billing, Extended Profile & Plan Quotas', () => {
     await waitFor(() => {
       expect(screen.getByText(/1 \/ 1/i)).toBeInTheDocument();
     });
+
+    // Billing is clearly marked as simulated and defaults to a neutral demo card
+    expect(screen.getByRole('note', { name: /simulated billing notice/i })).toHaveTextContent(
+      /no card is\s+charged/i,
+    );
+    expect(
+      screen.getByRole('heading', { name: /billing history & invoices \(simulated\)/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/4242/)).not.toBeInTheDocument();
 
     // Open Pro checkout modal
     fireEvent.click(screen.getByRole('button', { name: /select pro/i }));

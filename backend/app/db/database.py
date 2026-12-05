@@ -151,8 +151,8 @@ CREATE TABLE IF NOT EXISTS user_profile (
         CHECK (billing_cycle IN ('monthly', 'annual')),
     analyses_used INTEGER NOT NULL DEFAULT 0 CHECK (analyses_used >= 0),
     billing_period TEXT NOT NULL DEFAULT '',
-    payment_brand TEXT NOT NULL DEFAULT 'Visa',
-    payment_last4 TEXT NOT NULL DEFAULT '4242',
+    payment_brand TEXT NOT NULL DEFAULT 'Demo card',
+    payment_last4 TEXT NOT NULL DEFAULT '0000',
     renews_at TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL
 );
@@ -164,7 +164,7 @@ CREATE TABLE IF NOT EXISTS billing_invoices (
     billing_cycle TEXT NOT NULL CHECK (billing_cycle IN ('monthly', 'annual')),
     amount_usd REAL NOT NULL CHECK (amount_usd >= 0),
     status TEXT NOT NULL DEFAULT 'paid',
-    payment_method TEXT NOT NULL DEFAULT 'Visa •••• 4242',
+    payment_method TEXT NOT NULL DEFAULT 'Demo card •••• 0000',
     issued_at TEXT NOT NULL,
     period_label TEXT NOT NULL DEFAULT ''
 );

@@ -94,6 +94,8 @@ def test_profile_crud_persists_extended_fields_in_sqlite(isolated_profile_db):
     assert body["monthlyLimit"] == 1
     assert body["analysesUsed"] == 0
     assert body["analysesRemaining"] == 1
+    assert body["paymentBrand"] == "Demo card"
+    assert body["paymentLast4"] == "0000"
 
     updated_resp = client.put(
         "/api/v1/profile",

@@ -140,8 +140,8 @@ const DEFAULT_PROFILE = {
   analysesUsed: 0,
   analysesRemaining: 1,
   billingPeriod: getCurrentBillingPeriod(),
-  paymentBrand: 'Visa',
-  paymentLast4: '4242',
+  paymentBrand: 'Demo card',
+  paymentLast4: '0000',
   renewsAt: '',
   invoices: [],
 };
@@ -199,15 +199,15 @@ export function consumeLocalAnalysisQuota() {
 export async function upgradeSubscriptionPlan({
   planTier,
   billingCycle = 'monthly',
-  paymentBrand = 'Visa',
-  paymentLast4 = '4242',
+  paymentBrand = 'Demo card',
+  paymentLast4 = '0000',
   billingEmail,
 }) {
   const current = getProfile();
   const planMeta = getPlanMeta(planTier);
   const cleanCycle = billingCycle === 'annual' ? 'annual' : 'monthly';
-  const cleanBrand = String(paymentBrand || 'Visa').trim() || 'Visa';
-  const cleanLast4 = String(paymentLast4 || '4242').replace(/\D/g, '').slice(-4).padStart(4, '4');
+  const cleanBrand = String(paymentBrand || 'Demo card').trim() || 'Demo card';
+  const cleanLast4 = String(paymentLast4 || '0000').replace(/\D/g, '').slice(-4).padStart(4, '0');
   const period = getCurrentBillingPeriod();
   const amountUsd =
     cleanCycle === 'annual'
@@ -403,7 +403,7 @@ function normalizeProfile(profile) {
   const analysesUsed = isSamePeriod && Number.isFinite(rawUsed) && rawUsed >= 0 ? Math.floor(rawUsed) : 0;
   const monthlyLimit = planMeta.monthlyLimit;
   const analysesRemaining = Math.max(0, monthlyLimit - analysesUsed);
-  const paymentBrand = String(profile?.paymentBrand || DEFAULT_PROFILE.paymentBrand).trim().slice(0, 32) || 'Visa';
+  const paymentBrand = String(profile?.paymentBrand || DEFAULT_PROFILE.paymentBrand).trim().slice(0, 32) || 'Demo card';
   const rawLast4 = String(profile?.paymentLast4 || DEFAULT_PROFILE.paymentLast4).replace(/\D/g, '').slice(-4);
   const paymentLast4 = rawLast4.length === 4 ? rawLast4 : DEFAULT_PROFILE.paymentLast4;
   const renewsAt = String(profile?.renewsAt || '').trim();

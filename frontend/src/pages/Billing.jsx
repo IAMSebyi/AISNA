@@ -10,7 +10,7 @@ import {
   upgradeSubscriptionPlan,
 } from '../services/profileStorage';
 
-const CARD_BRANDS = ['Visa', 'Mastercard', 'Amex'];
+const CARD_BRANDS = ['Demo card', 'Visa', 'Mastercard', 'Amex'];
 
 export default function Billing() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -25,8 +25,8 @@ export default function Billing() {
   const [checkoutPlanId, setCheckoutPlanId] = useState(() =>
     validRequestedPlan && validRequestedPlan !== getProfile().planTier ? validRequestedPlan : null,
   );
-  const [paymentBrand, setPaymentBrand] = useState(() => getProfile().paymentBrand || 'Visa');
-  const [paymentLast4, setPaymentLast4] = useState(() => getProfile().paymentLast4 || '4242');
+  const [paymentBrand, setPaymentBrand] = useState(() => getProfile().paymentBrand || 'Demo card');
+  const [paymentLast4, setPaymentLast4] = useState(() => getProfile().paymentLast4 || '0000');
   const [billingEmail, setBillingEmail] = useState(() => getProfile().email || 'analyst@aisna.io');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [notice, setNotice] = useState('');
@@ -41,8 +41,8 @@ export default function Billing() {
     window.addEventListener('storage', refresh);
     void syncProfileFromBackend().then((synced) => {
       setProfile(synced);
-      setPaymentBrand(synced.paymentBrand || 'Visa');
-      setPaymentLast4(synced.paymentLast4 || '4242');
+      setPaymentBrand(synced.paymentBrand || 'Demo card');
+      setPaymentLast4(synced.paymentLast4 || '0000');
       setBillingEmail(synced.email || 'analyst@aisna.io');
     });
 
@@ -61,8 +61,8 @@ export default function Billing() {
   const openCheckout = (planId) => {
     setError('');
     setNotice('');
-    setPaymentBrand(profile.paymentBrand || 'Visa');
-    setPaymentLast4(profile.paymentLast4 || '4242');
+    setPaymentBrand(profile.paymentBrand || 'Demo card');
+    setPaymentLast4(profile.paymentLast4 || '0000');
     setBillingEmail(profile.email || 'analyst@aisna.io');
     setCheckoutPlanId(planId);
   };
@@ -157,6 +157,19 @@ export default function Billing() {
           </Link>
         </div>
       </header>
+
+      <div
+        role="note"
+        aria-label="Simulated billing notice"
+        className="rounded-xl border border-amber-400/40 bg-amber-500/10 p-md text-amber-200 font-body-md text-sm flex items-start gap-2"
+      >
+        <span className="material-symbols-outlined text-base mt-0.5">science</span>
+        <span>
+          <strong>Simulated billing (demo only).</strong> No payment processor is contacted, no card is
+          charged, and no real card data is stored. Plans, payment methods, and invoices below exist only to
+          demonstrate the monthly analysis quota.
+        </span>
+      </div>
 
       {notice && (
         <div
@@ -392,7 +405,7 @@ export default function Billing() {
           <div className="flex items-center gap-3">
             <span className="material-symbols-outlined text-primary">receipt_long</span>
             <h2 className="font-headline-md text-headline-md text-on-surface">
-              Billing History &amp; Invoices
+              Billing History &amp; Invoices (Simulated)
             </h2>
           </div>
           <span className="font-data-mono text-xs text-on-surface-variant">
@@ -519,7 +532,7 @@ export default function Billing() {
                   maxLength={4}
                   value={paymentLast4}
                   onChange={(e) => setPaymentLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                  placeholder="4242"
+                  placeholder="0000"
                   className="rounded-lg border border-outline-variant/40 bg-surface-container-highest px-3 py-2.5 font-data-mono text-sm text-on-surface outline-none focus:border-primary"
                 />
               </label>

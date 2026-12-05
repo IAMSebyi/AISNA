@@ -367,15 +367,15 @@ class UserProfileUpdate(BaseModel):
 class SubscriptionCheckoutRequest(BaseModel):
     planTier: PlanTierType
     billingCycle: BillingCycleType = "monthly"
-    paymentBrand: str = Field(default="Visa", min_length=1, max_length=32)
-    paymentLast4: str = Field(default="4242", min_length=4, max_length=4)
+    paymentBrand: str = Field(default="Demo card", min_length=1, max_length=32)
+    paymentLast4: str = Field(default="0000", min_length=4, max_length=4)
     billingEmail: str | None = Field(default=None, max_length=120)
 
     @field_validator("paymentBrand", mode="before")
     @classmethod
     def clean_brand(cls, value: object) -> str:
-        text = str(value or "Visa").strip()[:32]
-        return text or "Visa"
+        text = str(value or "Demo card").strip()[:32]
+        return text or "Demo card"
 
     @field_validator("paymentLast4", mode="before")
     @classmethod
